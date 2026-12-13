@@ -15,7 +15,7 @@ import {
 } from '@discordjs/voice';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const YTDLP = path.join(__dirname, '..', '..', 'bin', 'yt-dlp.exe');
+const YTDLP = path.join(__dirname, '..', '..', 'bin', process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp');
 const COMMON_ARGS = [
   '--no-playlist',
   '--no-warnings',
