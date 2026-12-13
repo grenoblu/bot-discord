@@ -1,5 +1,4 @@
 import { ChannelType, MessageFlags, SlashCommandBuilder } from 'discord.js';
-import { directMediaUrl, searchSfm } from '../nsfw/sfm.js';
 import {
   SessionStatus,
   addRooms,
@@ -29,11 +28,11 @@ async function checkEmbedded(interaction) {
 
 /**
  * /nobar — buka Discord Activity nonton bareng di channel ini.
- * Query opsional: URL video langsung, atau kata kunci SFM (hasil pertama dipakai).
- * Launch dilakukan DULUAN (ack <3 detik); pencarian + seed jalan di background
- * sesudahnya karena API SFM bisa lambat belasan detik — frontend polling tiap
- * 1,5 detik akan menangkap hasilnya begitu tiba. Tanpa query/hasil, state room
- * dikosongkan supaya video sesi lama tidak ikut tampil.
+ * Query opsional: URL video langsung (mp4/webm) yang langsung ter-seed,
+ * atau teks biasa yang dipakai sebagai judul sesi. Launch dilakukan DULUAN
+ * (ack <3 detik); seed state jalan di background sesudahnya — frontend
+ * polling tiap 1,5 detik akan menangkapnya begitu tiba. Tanpa query, state
+ * room dikosongkan supaya video sesi lama tidak ikut tampil.
  * Room di-seed ke dua kandidat: channelId dan instanceId activity.
  */
 export default {
@@ -43,7 +42,7 @@ export default {
     .addStringOption((option) =>
       option
         .setName('query')
-        .setDescription('URL video atau kata kunci sfm (opsional)')
+        .setDescription('URL video langsung (mp4/webm) atau judul sesi (opsional)')
         .setRequired(false)
         .setMaxLength(300),
     ),
@@ -100,7 +99,7 @@ export default {
         ? 'Sesi nobar Activity'
         : /^https?:\/\//i.test(query)
           ? 'Video dari URL pilihan'
-          : `Pencarian SFM: ${query}`;
+          : query;
       const created = createSession({
         guildId: interaction.guildId,
         voiceChannelId,
@@ -124,21 +123,10 @@ export default {
     // Background: resolve video lalu seed/clear kedua room. Tidak di-await
     // supaya tidak menabrak batas ack interaction.
     (async () => {
-      let videoUrl = null;
-      let resolvedTitle = null;
-      if (/^https?:\/\//i.test(query)) {
-        videoUrl = query;
-      } else if (query) {
-        try {
-          const results = await searchSfm(query, 1);
-          if (results?.[0]) {
-            videoUrl = directMediaUrl(results[0]);
-            resolvedTitle = results[0].title || null;
-          }
-        } catch {
-          videoUrl = null;
-        }
-      }
+      // Hanya URL langsung yang bisa di-seed sebagai video. Teks biasa =
+      // judul sesi saja; pemutaran dilakukan dari daftar film di Activity
+      // atau URL yang ditempel peserta di sana.
+      const videoUrl = /^https?:\/\//i.test(query) ? query : null;
       for (const room of seedRooms) {
         try {
           await fetch(`${apiBase}/api/nobar`, {
@@ -150,7 +138,7 @@ export default {
               playing: Boolean(videoUrl),
               position: 0,
               stopped: false,
-              title: resolvedTitle ?? baseTitle,
+              title: baseTitle,
             }),
             signal: AbortSignal.timeout(20000),
           });

@@ -282,11 +282,7 @@
   <div id="syncInfo" data-mode="idle">Belum ada video dipilih</div>
 
   <section class="panel">
-    <label class="field-label" for="query">Cari video</label>
-    <div class="row">
-      <input id="query" type="text" placeholder="kata kunci, mis. yor briar" />
-      <button id="searchBtn" class="btn-primary">Cari</button>
-    </div>
+    <span class="field-label">Film berlisensi terbuka — klik untuk putar bareng</span>
     <div id="results" class="results"></div>
   </section>
 
@@ -324,7 +320,6 @@ const statusEl = document.getElementById('status');
 const syncEl = document.getElementById('syncInfo');
 const participantsEl = document.getElementById('participants');
 const enableBtn = document.getElementById('enableBtn');
-const queryEl = document.getElementById('query');
 const urlEl = document.getElementById('urlInput');
 const resultsEl = document.getElementById('results');
 
@@ -349,8 +344,6 @@ let applyingRemote = false;
 // Percobaan ulang otomatis saat load video gagal (proxy bust, lalu direct)
 // sebelum menyerah ke tombol "Muat ulang" manual.
 let srcRetries = 0;
-// Judul sesi terakhir yang sudah dicarikan otomatis (title-only state).
-let lastAutoQuery = '';
 // Sampai timestamp ini, state remote DIABAIKAN (kecuali stopped): setelah user
 // memilih video sendiri, poll bisa masih membawa video LAMA dari backend dan
 // menimpanya balik. Diperpanjang tiap kali user memilih video.
@@ -367,10 +360,6 @@ const fmtTime = (s) => {
   const total = Math.max(0, Math.round(Number(s) || 0));
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 };
-
-function directMediaUrl(raw) {
-  try { return new URL(raw).searchParams.get('url') || raw; } catch { return raw; }
-}
 
 // Video sfmcompile.club sering gagal dimuat langsung dari jaringan Indonesia
 // (blokir/cert ISP). Lewatkan lewat proxy backend kita (api/video.js) yang
@@ -466,18 +455,7 @@ function applyState(state) {
     }
     // Sesi LK21 dari bot membawa judul tanpa video: tampilkan judulnya
     // sebagai konteks sesi, bukan kotak kosong tanpa penjelasan.
-    setSync(state.title ? `Sesi: ${state.title} — klik hasil pencarian di bawah untuk mulai` : 'Belum ada video dipilih', 'idle');
-    // Sesi dari katalog (judul saja, tanpa video) atau /nobar yang seed-nya
-    // tidak menemukan video: langsung carikan judulnya di pencarian bawah
-    // (perilaku nobar lama) supaya tinggal klik hasilnya untuk diputar.
-    const autoQuery = (state.title || '')
-      .replace(/^Pencarian SFM:\s*/, '')
-      .trim();
-    if (autoQuery && autoQuery !== lastAutoQuery && autoQuery !== 'Sesi nobar Activity' && autoQuery !== 'Video dari URL pilihan') {
-      lastAutoQuery = autoQuery;
-      queryEl.value = autoQuery;
-      searchSfm(autoQuery).catch(() => {});
-    }
+    setSync(state.title ? `Sesi: ${state.title} — klik film di bawah untuk mulai` : 'Belum ada video dipilih', 'idle');
     return;
   }
   const expected = typeof state.expectedPosition === 'number' ? state.expectedPosition : state.position;
@@ -617,7 +595,7 @@ function resultCard(item, media) {
   title.textContent = item.title || media || 'tanpa judul';
   const meta = document.createElement('span');
   meta.className = 'result-meta';
-  meta.textContent = [item.category, item.views_count].filter(Boolean).join(' · ') || 'sfmcompile.club';
+  meta.textContent = [item.category, item.views_count].filter(Boolean).join(' · ') || 'Lisensi terbuka';
   body.append(title, meta);
 
   const chevron = document.createElement('span');
@@ -629,45 +607,42 @@ function resultCard(item, media) {
   return btn;
 }
 
-async function searchSfm(query) {
-  const searchBtn = document.getElementById('searchBtn');
+// Film yang memang boleh diputar ulang/disebarluaskan: lisensi terbuka
+// (CC-BY) dan domain publik dari Internet Archive. Klik kartu -> video
+// dimuat dan state sinkronnya dikirim ke room seperti pilihan lain, jadi
+// semua peserta ikut memutar judul yang sama.
+const OPEN_MOVIES = [
+  {
+    title: 'Big Buck Bunny (2008)',
+    type: 'video/mp4',
+    category: 'Blender Foundation · CC-BY 3.0',
+    views_count: '720p · 62 MB',
+    url: 'https://archive.org/download/BigBuckBunny_124/Content/big_buck_bunny_720p_surround.mp4',
+  },
+  {
+    title: 'Elephants Dream (2006)',
+    type: 'video/mp4',
+    category: 'Blender Foundation · CC-BY 3.0',
+    views_count: '1024 · 68 MB',
+    url: 'https://archive.org/download/ElephantsDream/ed_1024.mp4',
+  },
+  {
+    title: 'Carnival of Souls (1962)',
+    type: 'video/mp4',
+    category: 'Domain publik',
+    views_count: '494 MB',
+    url: 'https://archive.org/download/CarnivalOfSouls/CarnivalOfSouls.mp4',
+  },
+];
+
+function renderOpenMovies() {
   resultsEl.innerHTML = '';
-  if (!query) return;
-  searchBtn.disabled = true;
-  const note = document.createElement('div');
-  note.className = 'results-note';
-  note.textContent = 'Mencari…';
-  resultsEl.appendChild(note);
-  try {
-    // Lewat backend sendiri (/.proxy/api/sfm): fetch langsung ke domain luar
-    // sering gagal di frame Discord, terutama WebView Android. &page=1 wajib:
-    // tanpa page API SFM mengembalikan semua hasil (ratusan, belasan detik).
-    const res = await fetch(`${apiBase()}/sfm?q=${encodeURIComponent(query)}&page=1`, {
-      signal: AbortSignal.timeout(30000),
-    });
-    const data = await res.json().catch(() => null);
-    const items = Array.isArray(data?.result) ? data.result : [];
-    resultsEl.innerHTML = '';
-    if (!items.length) {
-      note.textContent = 'Tidak ada hasil.';
-      resultsEl.appendChild(note);
-      return;
-    }
-    for (const item of items.slice(0, 8)) {
-      const media = directMediaUrl(item.video_1 || item.video_2 || '');
-      resultsEl.appendChild(resultCard(item, media));
-    }
-  } catch (err) {
-    resultsEl.innerHTML = '';
-    note.textContent = `Gagal mencari (${err?.message || 'timeout/jaringan'}). Coba lagi.`;
-    resultsEl.appendChild(note);
-  } finally {
-    searchBtn.disabled = false;
+  for (const movie of OPEN_MOVIES) {
+    resultsEl.appendChild(resultCard(movie, movie.url));
   }
 }
+renderOpenMovies();
 
-document.getElementById('searchBtn').addEventListener('click', () => searchSfm(queryEl.value.trim()));
-queryEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') searchSfm(queryEl.value.trim()); });
 document.getElementById('urlBtn').addEventListener('click', () => loadVideo(urlEl.value.trim()));
 
 function renderParticipants(list) {
