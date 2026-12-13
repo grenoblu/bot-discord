@@ -1,7 +1,8 @@
 import { MessageFlags, SlashCommandBuilder } from 'discord.js';
 import { directMediaUrl, searchSfm } from '../nsfw/sfm.js';
 
-const EMBEDDED_FLAG = 1 << 19;
+// ApplicationFlags.Embedded (discord-api-types)
+const EMBEDDED_FLAG = 131072;
 let flagsCache = { at: 0, embedded: null };
 
 function withTimeout(promise, ms) {
