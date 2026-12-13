@@ -349,6 +349,8 @@ let applyingRemote = false;
 // Percobaan ulang otomatis saat load video gagal (proxy bust, lalu direct)
 // sebelum menyerah ke tombol "Muat ulang" manual.
 let srcRetries = 0;
+// Judul sesi terakhir yang sudah dicarikan otomatis (title-only state).
+let lastAutoQuery = '';
 // Sampai timestamp ini, state remote DIABAIKAN (kecuali stopped): setelah user
 // memilih video sendiri, poll bisa masih membawa video LAMA dari backend dan
 // menimpanya balik. Diperpanjang tiap kali user memilih video.
@@ -464,7 +466,18 @@ function applyState(state) {
     }
     // Sesi LK21 dari bot membawa judul tanpa video: tampilkan judulnya
     // sebagai konteks sesi, bukan kotak kosong tanpa penjelasan.
-    setSync(state.title ? `Sesi: ${state.title} — pilih video untuk mulai` : 'Belum ada video dipilih', 'idle');
+    setSync(state.title ? `Sesi: ${state.title} — klik hasil pencarian di bawah untuk mulai` : 'Belum ada video dipilih', 'idle');
+    // Sesi dari katalog (judul saja, tanpa video) atau /nobar yang seed-nya
+    // tidak menemukan video: langsung carikan judulnya di pencarian bawah
+    // (perilaku nobar lama) supaya tinggal klik hasilnya untuk diputar.
+    const autoQuery = (state.title || '')
+      .replace(/^Pencarian SFM:\s*/, '')
+      .trim();
+    if (autoQuery && autoQuery !== lastAutoQuery && autoQuery !== 'Sesi nobar Activity' && autoQuery !== 'Video dari URL pilihan') {
+      lastAutoQuery = autoQuery;
+      queryEl.value = autoQuery;
+      searchSfm(autoQuery).catch(() => {});
+    }
     return;
   }
   const expected = typeof state.expectedPosition === 'number' ? state.expectedPosition : state.position;
@@ -561,7 +574,7 @@ video.addEventListener('error', () => {
     video.load();
     return;
   }
-  setSync('Video gagal dimuat dari sumbernya', 'paused');
+  setSync('Video gagal dimuat — pastikan URL-nya file video langsung (.mp4/.webm), bukan halaman web', 'paused');
   enableBtn.textContent = 'Muat ulang';
   enableBtn.hidden = false;
 });
