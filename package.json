@@ -5,7 +5,7 @@
   "main": "src/index.js",
   "type": "module",
   "scripts": {
-    "start": "node scripts/ensure-ytdlp.mjs && node src/index.js",
+    "start": "node scripts/ensure-ytdlp.mjs && node scripts/supervise.mjs",
     "dev": "node --watch src/index.js",
     "deploy": "node src/deploy-commands.js"
   },

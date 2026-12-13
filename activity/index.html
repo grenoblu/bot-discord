@@ -82,11 +82,13 @@
   .stage { position: relative; }
   video {
     width: 100%;
-    max-height: 62vh;
+    height: auto;
+    max-height: 70vh;
     display: block;
     background: #000;
     border: 1px solid var(--line);
     border-radius: 10px;
+    object-fit: contain;
   }
   #enableBtn {
     position: absolute;
@@ -403,6 +405,15 @@ async function tryPlay() {
     enableBtn.hidden = false;
   }
 }
+
+function stageAspect() {
+  // Ukuran player mengikuti rasio video aslinya (bukan 16:9 paksa) begitu
+  // metadata tersedia; sebelum itu tetap kotak hitam standar.
+  if (video.videoWidth && video.videoHeight) {
+    video.style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
+  }
+}
+video.addEventListener('loadedmetadata', stageAspect);
 
 function suppressPostBriefly() {
   applyingRemote = true;
