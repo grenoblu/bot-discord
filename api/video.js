@@ -48,6 +48,7 @@ export default async function handler(req, res) {
     const v = upstream.headers.get(name);
     if (v) res.setHeader(name, v);
   }
+  res.setHeader('Accept-Ranges', 'bytes');
   res.setHeader('Cache-Control', 'public, max-age=3600');
 
   if (req.method === 'HEAD' || !upstream.body) return res.end();
