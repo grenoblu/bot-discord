@@ -68,6 +68,9 @@ const urlEl = document.getElementById('urlInput');
 const resultsEl = document.getElementById('results');
 
 let room = new URLSearchParams(location.search).get('room');
+// Kandidat room: instanceId DAN channelId. Di sebagian client (Android)
+// channelId bisa kosong/beda, jadi polling & posting dilakukan ke semua kandidat.
+let rooms = [];
 let inDiscord = false;
 let sdkInstance = null;
 let currentUrl = '';
@@ -95,14 +98,16 @@ function playableUrl(direct) {
 }
 
 async function postState() {
-  if (!room || !currentUrl || applyingRemote) return;
-  try {
-    await fetch(`${apiBase()}/nobar`, {
+  const targets = rooms.length ? rooms : (room ? [room] : []);
+  if (!targets.length || !currentUrl || applyingRemote) return;
+  const payload = { videoUrl: currentUrl, playing: !video.paused && !video.ended, position: video.currentTime || 0 };
+  await Promise.allSettled(targets.map((r) =>
+    fetch(`${apiBase()}/nobar`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ room, videoUrl: currentUrl, playing: !video.paused && !video.ended, position: video.currentTime || 0 }),
-    });
-  } catch { /* backend belum siap: abaikan */ }
+      body: JSON.stringify({ room: r, ...payload }),
+    }).catch(() => {}),
+  ));
 }
 
 async function tryPlay() {
@@ -168,17 +173,21 @@ function applyState(state) {
 }
 
 async function poll() {
-  if (!room) return;
-  try {
-    const res = await fetch(`${apiBase()}/nobar?room=${encodeURIComponent(room)}`, { cache: 'no-store' });
-    if (!res.ok) return;
-    const data = await res.json();
-    applyState(data.state);
-  } catch { /* abaikan gagal poll */ }
+  const targets = rooms.length ? rooms : (room ? [room] : []);
+  if (!targets.length) return;
+  for (const r of targets) {
+    try {
+      const res = await fetch(`${apiBase()}/nobar?room=${encodeURIComponent(r)}`, { cache: 'no-store' });
+      if (!res.ok) continue;
+      const data = await res.json();
+      if (data.state) { applyState(data.state); break; }
+    } catch { /* abaikan gagal poll room ini, coba kandidat berikutnya */ }
+  }
 }
 
 function startSync() {
-  if (!room) return;
+  if (!rooms.length && room) rooms = [room];
+  if (!rooms.length) return;
   poll();
   setInterval(poll, 1500);
   setInterval(() => { if (!video.paused && !applyingRemote) postState(); }, 5000);
@@ -266,7 +275,8 @@ async function initDiscord() {
   ]);
   await ready;
   inDiscord = true;
-  room = sdk.channelId || sdk.instanceId || room;
+  rooms = [...new Set([sdk.instanceId, sdk.channelId].filter(Boolean))];
+  room = rooms[0] || room;
 
   // Tidak perlu authorize/authenticate: nobar tidak butuh user token.
   // (Token exchange OAuth butuh client secret — sengaja dihindari supaya

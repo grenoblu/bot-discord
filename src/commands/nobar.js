@@ -74,19 +74,9 @@ export default {
       }
     }
 
-    const apiBase = process.env.ACTIVITY_API_URL?.replace(/\/+$/, '');
-    if (videoUrl && apiBase) {
-      // Tidak di-await: frontend activity polling tiap 1,5 detik akan menangkap seed ini.
-      fetch(`${apiBase}/api/nobar`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ room: interaction.channelId, videoUrl, playing: true, position: 0 }),
-        signal: AbortSignal.timeout(5000),
-      }).catch((error) => console.warn(`nobar: seed state gagal (${error.message})`));
-    }
-
+    let launchResponse = null;
     try {
-      await interaction.launchActivity();
+      launchResponse = await interaction.launchActivity({ withResponse: true });
     } catch (error) {
       console.error('nobar: launchActivity gagal:', error.message);
       await interaction
@@ -96,6 +86,24 @@ export default {
           flags: MessageFlags.Ephemeral,
         })
         .catch(() => {});
+      return;
+    }
+
+    // Seed ke kedua kandidat room: channelId (dipakai client desktop) dan
+    // instanceId activity (dipakai client yang channelId-nya kosong, mis. Android).
+    // Tidak di-await: frontend polling tiap 1,5 detik akan menangkap seed ini.
+    const apiBase = process.env.ACTIVITY_API_URL?.replace(/\/+$/, '');
+    if (videoUrl && apiBase) {
+      const instanceId = launchResponse?.resource?.activityInstance?.id;
+      const seedRooms = [...new Set([interaction.channelId, instanceId].filter(Boolean))];
+      for (const room of seedRooms) {
+        fetch(`${apiBase}/api/nobar`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ room, videoUrl, playing: true, position: 0 }),
+          signal: AbortSignal.timeout(5000),
+        }).catch((error) => console.warn(`nobar: seed state gagal (${error.message})`));
+      }
     }
   },
 };
