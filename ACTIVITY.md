@@ -26,10 +26,9 @@ Repo ini punya `vercel.json` + `api/*.js` + folder `activity/`, jadi tinggal dep
 
 - vercel.com → **Add New Project** → import repo `grenoblu/bot-discord` → Deploy (root directory default).
 - Catat domain produksinya, mis. `bot-discord.vercel.app`.
-- Di **Settings → Environment Variables** tambahkan:
-  - `DISCORD_CLIENT_ID` = `1581287981375815743`
-  - `DISCORD_CLIENT_SECRET` = Client Secret dari Developer Portal (General Information)
-- Redeploy setelah env diset.
+- Environment variable tidak wajib: activity nobar **tidak** pakai OAuth login
+  (authorize/authenticate sengaja tidak dipakai), jadi tidak butuh client secret.
+  (`api/token.js` tetap ada kalau nanti mau dipakai, tapi tidak dipanggil frontend.)
 
 ### 2. Aktifkan Activities di Developer Portal
 
@@ -78,4 +77,5 @@ ditangani tombol “klik buat mulai nonton”.
 - **“activity nobar belum bisa dibuka”** → Activities belum enable di portal, atau URL mapping salah.
 - **Status “mode lokal” di activity** → activity dibuka langsung dari domain Vercel (bukan dari
   Discord); sinkron hanya jalan kalau dibuka lewat Discord / App Launcher.
-- **Token exchange gagal** → `DISCORD_CLIENT_SECRET` di Vercel belum benar/ter-set.
+- **Activity stuck di “menyambung…”** → pastikan dibuka dari Discord (bukan tab browser biasa);
+  di luar Discord activity berjalan dalam mode lokal tanpa sinkronisasi.

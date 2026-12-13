@@ -205,21 +205,12 @@ async function initDiscord() {
   inDiscord = true;
   room = sdk.channelId || sdk.instanceId || room;
 
-  const { code } = await sdk.commands.authorize({
-    client_id: clientId,
-    response_type: 'code',
-    state: '',
-    prompt: 'none',
-    scope: ['identify', 'applications.commands'],
-  });
-  const tokRes = await fetch('/.proxy/api/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ code }),
-  });
-  const tok = await tokRes.json();
-  const auth = await sdk.commands.authenticate({ access_token: tok.access_token });
-  setStatus(`login sebagai ${auth.user.global_name || auth.user.username} • room ${room ?? '-'}`);
+  // Tidak perlu authorize/authenticate: nobar tidak butuh user token.
+  // (Token exchange OAuth butuh client secret — sengaja dihindari supaya
+  //  activity bisa jalan tanpa secret sama sekali. Roster peserta tetap
+  //  tersedia dari SDK tanpa login.)
+  const me = sdk.user;
+  setStatus(me ? `sebagai ${me.global_name || me.username} • room ${room ?? '-'}` : `terhubung • room ${room ?? '-'}`);
 
   try {
     const getParts = sdk.commands.getInstanceConnectedParticipants || sdk.commands.getActivityInstanceConnectedParticipants;
