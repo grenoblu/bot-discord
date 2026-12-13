@@ -70,12 +70,12 @@ export function catalogEmbed({ mode, type, query, apiPage, total, sliceItems, st
   return embed;
 }
 
-export function detailEmbed({ listing, detail, detailError, episodeTitle }) {
+export function detailEmbed({ listing, detail, detailError, episodeTitle, server = null }) {
   const embed = new EmbedBuilder()
     .setAuthor({ name: AUTHOR })
     .setTitle(truncate(`${listing.title}${listing.year ? ` (${listing.year})` : ''}`, 256))
     .setColor(COLORS.amber)
-    .setFooter({ text: `${FOOTER} · info dari API LK21, tanpa tautan/endpoint streaming` })
+    .setFooter({ text: `${FOOTER} · dipilih lalu distreaming dari API LK21 ke layar Activity` })
     .setTimestamp();
 
   const poster = detail?.poster || listing.poster;
@@ -115,6 +115,7 @@ export function detailEmbed({ listing, detail, detailError, episodeTitle }) {
     push('Musim', `Season ${listing.season}`, true);
   }
   if (episodeTitle) push('Episode Terpilih', episodeTitle);
+  if (server) push('Server Terpilih', server, true);
   if (fields.length) embed.addFields(fields);
   return embed;
 }
@@ -122,6 +123,7 @@ export function detailEmbed({ listing, detail, detailError, episodeTitle }) {
 export function syncStatusText(session, syncState) {
   if (session.status === SessionStatus.STOPPED) return 'Berhenti';
   if (session.status === SessionStatus.LOBBY) return 'Lobby — layar belum dibuka';
+  if (session.restored) return 'Live · dipulihkan setelah restart bot';
   if (!syncState) return 'Live';
   if (syncState.stopped) return 'Berhenti (Activity)';
   const pos = fmtClock(syncState.expectedPosition ?? syncState.position ?? 0);
@@ -167,6 +169,7 @@ export function sessionEmbed(session, { guild = null, syncState = null } = {}) {
       inline: true,
     },
     { name: 'Durasi Sesi', value: formatDuration(endAt - session.startedAt), inline: true },
+    ...(session.server ? [{ name: 'Server', value: String(session.server), inline: true }] : []),
     { name: 'Status', value: syncStatusText(session, syncState), inline: true },
     { name: 'Mulai', value: `<t:${Math.floor(session.startedAt / 1000)}:R>`, inline: true },
   );
@@ -175,21 +178,24 @@ export function sessionEmbed(session, { guild = null, syncState = null } = {}) {
 
 export function listEmbed(rows) {
   const lines = rows.map(({ session, participants }, i) => {
+    const status = session.status === SessionStatus.LIVE
+      ? (session.restored ? 'Live (dipulihkan)' : 'Live')
+      : 'Lobby';
     const parts = [
       session.voiceChannelId ? `<#${session.voiceChannelId}>` : 'tanpa voice',
       `host <@${session.hostId}>`,
-      session.status === SessionStatus.LIVE ? 'Live' : 'Lobby',
+      status,
       formatDuration((session.stoppedAt ?? Date.now()) - session.startedAt),
       participants === null ? 'peserta: ?' : `peserta: ${participants}`,
     ];
-    return `**${i + 1}. ${truncate(session.title, 70)}**\n${parts.join(' · ')}`;
+    return `**${i + 1}. ${truncate(session.title, 70)}**\n${parts.join(' · ')} · id \`${session.id}\``;
   });
   return new EmbedBuilder()
     .setAuthor({ name: AUTHOR })
     .setTitle('Sesi Nobar Berlangsung')
     .setColor(COLORS.amber)
     .setDescription(lines.join('\n'))
-    .setFooter({ text: `${FOOTER} · ${rows.length} sesi aktif di server ini` })
+    .setFooter({ text: `${FOOTER} · ${rows.length} sesi aktif · hentikan satu: /nobarstop sesi:<id>` })
     .setTimestamp();
 }
 
@@ -199,5 +205,14 @@ export function errorEmbed(message) {
     .setTitle('Midnight Cinema')
     .setColor(COLORS.stopped)
     .setDescription(truncate(message, 1200))
+    .setFooter({ text: FOOTER });
+}
+
+export function loadingEmbed(message) {
+  return new EmbedBuilder()
+    .setAuthor({ name: AUTHOR })
+    .setTitle('Midnight Cinema')
+    .setColor(COLORS.idle)
+    .setDescription(truncate(message || 'Menyiapkan katalog…', 1200))
     .setFooter({ text: FOOTER });
 }

@@ -2,10 +2,13 @@
 // jadi banyak sesi bisa jalan bersamaan di voice channel berbeda tanpa
 // saling mengganggu (kunci: guildId + voiceChannelId).
 //
-// Catatan scope: registry ini hidup di memory proses bot (sama seperti
-// state Activity di Vercel). Restart bot = sesi tercatat hilang, tapi
-// room Activity di backend tetap bisa dikontrol lewat /nobarstop lama.
+// Sesi disimpan juga ke disk (default data/nobar-sessions.json) supaya
+// /nobarlist, /nobarinfo, dan /nobarstop tetap mengenali sesi setelah bot
+// restart. File bisa dipindah lewat NOBAR_STATE_FILE; persistensi bisa
+// dimatikan dengan NOBAR_STATE_DISABLE_PERSIST=1.
 import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 
 export const SessionStatus = {
   LOBBY: 'lobby', // tercatat, layar Activity belum dibuka
@@ -14,17 +17,83 @@ export const SessionStatus = {
 };
 
 const TTL_MS = 6 * 60 * 60 * 1000;
+const STOPPED_KEEP_MS = 5 * 60 * 1000;
 const byId = new Map();
 const byKey = new Map();
+let loaded = false;
+
+function storeFile() {
+  return process.env.NOBAR_STATE_FILE || path.join(process.cwd(), 'data', 'nobar-sessions.json');
+}
+
+function persistEnabled() {
+  return process.env.NOBAR_STATE_DISABLE_PERSIST !== '1';
+}
+
+function persist() {
+  if (!persistEnabled()) return;
+  try {
+    const file = storeFile();
+    mkdirSync(path.dirname(file), { recursive: true });
+    const sessions = [...byId.values()].filter((s) => s.status !== SessionStatus.STOPPED);
+    writeFileSync(file, JSON.stringify({ version: 1, savedAt: Date.now(), sessions }, null, 2));
+  } catch (error) {
+    console.warn(`nobar: gagal menyimpan sesi ke disk (${error.message})`);
+  }
+}
+
+function ensureLoaded() {
+  if (loaded) return;
+  loaded = true;
+  if (!persistEnabled()) return;
+  try {
+    const file = storeFile();
+    if (!existsSync(file)) return;
+    const data = JSON.parse(readFileSync(file, 'utf8'));
+    const now = Date.now();
+    for (const s of data?.sessions ?? []) {
+      if (!s?.id || !s?.guildId || !s?.key) continue;
+      if (s.status === SessionStatus.STOPPED) continue;
+      if (now - (Number(s.startedAt) || 0) > TTL_MS) continue;
+      // Sesi lama (sebelum alur streaming) tidak punya field ini.
+      s.server = s.server ?? null;
+      s.sourceUrl = s.sourceUrl ?? null;
+      s.episodeUrl = s.episodeUrl ?? null;
+      // URL HLS/signature tidak boleh hidup di disk; buang bila ada.
+      delete s.hls;
+      delete s.proxyHls;
+      delete s.proxy_hls;
+      s.restored = true;
+      byId.set(s.id, s);
+      byKey.set(s.key, s);
+    }
+  } catch (error) {
+    console.warn(`nobar: sesi tersimpan tidak bisa dibaca (${error.message})`);
+  }
+}
 
 function prune() {
   const now = Date.now();
+  let changed = false;
   for (const [id, s] of byId) {
-    if (now - s.startedAt > TTL_MS) {
+    const expired = now - s.startedAt > TTL_MS;
+    const stoppedOld = s.status === SessionStatus.STOPPED
+      && now - (s.stoppedAt ?? s.startedAt) > STOPPED_KEEP_MS;
+    if (expired || stoppedOld) {
       byId.delete(id);
       if (byKey.get(s.key) === s) byKey.delete(s.key);
+      changed = true;
     }
   }
+  if (changed) persist();
+}
+
+// Dipanggil sekali saat bot start: muat sesi tersimpan lalu buang yang
+// sudah kedaluwarsa. Mengembalikan jumlah sesi aktif yang dipulihkan.
+export function initSessionStore() {
+  ensureLoaded();
+  prune();
+  return byId.size;
 }
 
 function keyFor(guildId, voiceChannelId, textChannelId) {
@@ -43,7 +112,16 @@ export function createSession({
   poster = null,
   episodeTitle = null,
   season = null,
+  // Alur streaming LK21 (diisi handler katalog saat "Mulai Nobar"):
+  // nama server pilihan + URL halaman target (/stream butuh URL
+  // halaman, bukan URL HLS). URL HLS/proxy_hls + signature TIDAK
+  // disimpan di sesi — berumur pendek dan hanya hidup di state
+  // room Activity yang di-seed sekali.
+  server = null,
+  sourceUrl = null,
+  episodeUrl = null,
 }) {
+  ensureLoaded();
   prune();
   const key = keyFor(guildId, voiceChannelId, textChannelId);
   const existing = byKey.get(key);
@@ -64,6 +142,9 @@ export function createSession({
     poster,
     episodeTitle,
     season,
+    server,
+    sourceUrl,
+    episodeUrl,
     startedAt: Date.now(),
     stoppedAt: null,
     status: SessionStatus.LOBBY,
@@ -72,30 +153,49 @@ export function createSession({
   };
   byId.set(session.id, session);
   byKey.set(key, session);
+  persist();
   return { session, conflict: false };
 }
 
 export function getSessionById(id) {
+  ensureLoaded();
   prune();
   return byId.get(id) ?? null;
 }
 
+// Cari sesi dari referensi bebas: id persis, awalan id, atau potongan judul.
+export function findSessionByRef(guildId, ref) {
+  ensureLoaded();
+  prune();
+  const needle = String(ref ?? '').trim().toLowerCase();
+  if (!guildId || !needle) return null;
+  const active = listSessions(guildId);
+  const exact = active.find((s) => s.id.toLowerCase() === needle);
+  if (exact) return exact;
+  return active.find((s) => s.id.toLowerCase().startsWith(needle))
+    ?? active.find((s) => String(s.title ?? '').toLowerCase().includes(needle))
+    ?? null;
+}
+
 export function findSession({ guildId, voiceChannelId = null, textChannelId = null } = {}) {
+  ensureLoaded();
   prune();
   if (!guildId) return null;
   if (voiceChannelId) {
     const hit = byKey.get(keyFor(guildId, voiceChannelId, null));
-    if (hit) return hit;
+    if (hit && hit.status !== SessionStatus.STOPPED) return hit;
   }
   if (textChannelId) {
     for (const s of byId.values()) {
-      if (s.guildId === guildId && s.textChannelId === textChannelId) return s;
+      if (s.guildId === guildId && s.textChannelId === textChannelId
+        && s.status !== SessionStatus.STOPPED) return s;
     }
   }
   return null;
 }
 
 export function listSessions(guildId, { includeStopped = false } = {}) {
+  ensureLoaded();
   prune();
   return [...byId.values()]
     .filter((s) => s.guildId === guildId && (includeStopped || s.status !== SessionStatus.STOPPED))
@@ -103,19 +203,36 @@ export function listSessions(guildId, { includeStopped = false } = {}) {
 }
 
 export function addRooms(session, rooms) {
+  if (!session) return;
   session.rooms = [...new Set([...session.rooms, ...(rooms ?? [])].filter(Boolean))];
+  persist();
 }
 
 export function markLive(session, { instanceId = null, rooms = [] } = {}) {
+  if (!session) return;
   if (instanceId) session.activityInstanceId = instanceId;
   addRooms(session, rooms);
-  if (session.status !== SessionStatus.STOPPED) session.status = SessionStatus.LIVE;
+  if (session.status !== SessionStatus.STOPPED) {
+    session.status = SessionStatus.LIVE;
+    delete session.restored;
+  }
+  persist();
+}
+
+// Catat server streaming yang benar-benar menjawab dari /stream
+// (API bisa jatuh ke default-nya sendiri). Hanya nama server —
+// URL HLS/signature tidak ikut disimpan.
+export function updateSessionStream(session, { server = null } = {}) {
+  if (!session) return;
+  if (server) session.server = server;
+  persist();
 }
 
 export function stopSession(session) {
   if (!session || session.status === SessionStatus.STOPPED) return session;
   session.status = SessionStatus.STOPPED;
   session.stoppedAt = Date.now();
+  persist();
   return session;
 }
 
@@ -144,36 +261,45 @@ export function formatDuration(ms) {
 
 // Room Activity untuk sebuah sesi: voice/text/instance/guild — sama seperti
 // kandidat room yang dipakai frontend Activity, ditambah yang tercatat.
-export function sessionRoomsFor(session, extra = []) {
+// `guildFallback: false` membuang room `guild:<id>` yang dipakai bersama
+// semua sesi di guild yang sama.
+export function sessionRoomsFor(session, extra = [], { guildFallback = true } = {}) {
   return [...new Set([
     session?.voiceChannelId,
     session?.textChannelId,
     session?.activityInstanceId,
     ...(session?.rooms ?? []),
-    session?.guildId ? `guild:${session.guildId}` : null,
+    guildFallback && session?.guildId ? `guild:${session.guildId}` : null,
     ...extra,
   ].filter(Boolean))];
+}
+
+// Room untuk mengontrol SATU sesi (stop/info). Fallback guild hanya ikut
+// bila tidak ada sesi lain di guild yang sama, supaya sesi simultan tidak
+// saling menghentikan lewat room bersama.
+export function controlRoomsFor(session) {
+  const guildFallback = listSessions(session?.guildId).length <= 1;
+  return sessionRoomsFor(session, [], { guildFallback });
 }
 
 export function activityApiBase() {
   return process.env.ACTIVITY_API_URL?.replace(/\/+$/, '') || null;
 }
 
+// GET state dari semua kandidat room sekaligus (bukan berurutan), jadi
+// total waktu tunggu tetap satu timeout walau room-nya banyak.
 export async function fetchActivityState(apiBase, rooms) {
-  if (!apiBase) return null;
-  for (const room of rooms) {
-    try {
-      const res = await fetch(`${apiBase}/api/nobar?room=${encodeURIComponent(room)}`, {
-        signal: AbortSignal.timeout(5000),
-      });
-      if (!res.ok) continue;
-      const data = await res.json().catch(() => null);
-      if (data?.state) return data.state;
-    } catch {
-      // coba kandidat room berikutnya
-    }
-  }
-  return null;
+  if (!apiBase || !rooms?.length) return null;
+  const attempts = rooms.map(async (room) => {
+    const res = await fetch(`${apiBase}/api/nobar?room=${encodeURIComponent(room)}`, {
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => null);
+    return data?.state ?? null;
+  });
+  const results = await Promise.allSettled(attempts);
+  return results.find((r) => r.status === 'fulfilled' && r.value)?.value ?? null;
 }
 
 export async function postActivityState(apiBase, rooms, body) {
@@ -192,4 +318,11 @@ export async function postActivityState(apiBase, rooms, body) {
 
 export function sessionTitleText(session) {
   return session.episodeTitle ? `${session.title} — ${session.episodeTitle}` : session.title;
+}
+
+// Reset state in-memory untuk unit test (file di disk tidak disentuh).
+export function __resetStoreForTests() {
+  byId.clear();
+  byKey.clear();
+  loaded = false;
 }

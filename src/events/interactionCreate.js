@@ -1,19 +1,34 @@
 import { Events, MessageFlags } from 'discord.js';
 import { handleMusicButton } from '../music/buttons.js';
 import { handleNobarInteraction } from '../lk21/buttons.js';
+import { handleSessionStopInteraction } from '../lk21/sessionStop.js';
 import { handleMenuButton } from '../menu/helpMenu.js';
 
 export default {
   name: Events.InteractionCreate,
   async execute(interaction) {
+    if (interaction.isAutocomplete()) {
+      const command = interaction.client.commands.get(interaction.commandName);
+      if (command?.autocomplete) {
+        try {
+          await command.autocomplete(interaction);
+        } catch (error) {
+          console.warn(`⚠️ Autocomplete /${interaction.commandName} gagal:`, error.message);
+        }
+      }
+      return;
+    }
+
     if (interaction.isButton() || interaction.isStringSelectMenu()) {
       const handler = interaction.customId.startsWith('nobarlk:')
         ? handleNobarInteraction
-        : interaction.isButton() && interaction.customId.startsWith('music:')
-          ? handleMusicButton
-          : interaction.isButton() && interaction.customId.startsWith('menu:')
-            ? handleMenuButton
-            : null;
+        : interaction.isStringSelectMenu() && interaction.customId.startsWith('nobarstop:')
+          ? handleSessionStopInteraction
+          : interaction.isButton() && interaction.customId.startsWith('music:')
+            ? handleMusicButton
+            : interaction.isButton() && interaction.customId.startsWith('menu:')
+              ? handleMenuButton
+              : null;
       if (handler) {
         try {
           await handler(interaction);

@@ -7,7 +7,8 @@
   "scripts": {
     "start": "node scripts/ensure-ytdlp.mjs && node scripts/supervise.mjs",
     "dev": "node --watch src/index.js",
-    "deploy": "node src/deploy-commands.js"
+    "deploy": "node src/deploy-commands.js",
+    "test": "node --test"
   },
   "engines": {
     "node": ">=18"

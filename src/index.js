@@ -3,6 +3,7 @@ import { Client, Collection, GatewayIntentBits } from 'discord.js';
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { initSessionStore } from './lk21/sessions.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -15,6 +16,12 @@ const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates],
 });
 client.commands = new Collection();
+
+// Pulihkan sesi nobar yang tercatat sebelum bot restart.
+const restoredSessions = initSessionStore();
+if (restoredSessions) {
+  console.log(`🎬 ${restoredSessions} sesi nobar dipulihkan dari penyimpanan.`);
+}
 
 // Muat semua slash command dari src/commands
 const commandsPath = path.join(__dirname, 'commands');

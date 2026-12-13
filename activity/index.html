@@ -310,6 +310,17 @@ try {
   console.warn('SDK Discord gagal dimuat:', err);
 }
 
+// hls.js juga DINAMIS dari CDN yang sama: browser Chromium (termasuk
+// frame Discord) tidak punya HLS native, jadi playlist /stream
+// (proxy_hls) hanya bisa diputar lewat library ini. Safari yang punya
+// HLS native tetap jalan tanpa library (cek canPlayType di attach).
+let HlsLib = null;
+try {
+  ({ default: HlsLib } = await import('https://cdn.jsdelivr.net/npm/hls.js@1/+esm'));
+} catch (err) {
+  console.warn('hls.js gagal dimuat:', err);
+}
+
 const FALLBACK_CLIENT_ID = '1581287981375815743';
 const clientId = location.hostname.endsWith('.discordsays.com')
   ? location.hostname.split('.')[0]
@@ -340,6 +351,11 @@ let rooms = [...new Set([
 let inDiscord = false;
 let sdkInstance = null;
 let currentUrl = '';
+// Playlist cadangan /play untuk judul LK21 yang sedang diputar
+// (dari state room). Dipakai sekali bila playlist utama gagal.
+let currentFallbackUrl = '';
+let fallbackTried = false;
+let hlsPlayer = null;
 let applyingRemote = false;
 // Percobaan ulang otomatis saat load video gagal (proxy bust, lalu direct)
 // sebelum menyerah ke tombol "Muat ulang" manual.
@@ -367,10 +383,73 @@ function playableUrl(direct) {
   return direct;
 }
 
+// Playlist HLS dikenali dari path .m3u8 langsung, dari proxy_hls API
+// (/api/lk21/hls?u=<url .m3u8>&s=...), atau dari endpoint /play.
+function isHlsUrl(raw) {
+  try {
+    const u = new URL(raw, location.href);
+    if (/\.m3u8$/i.test(u.pathname)) return true;
+    if (/(^|\/)hls$/i.test(u.pathname)) return true;
+    if (/(^|\/)play$/i.test(u.pathname) && u.searchParams.has('url')) return true;
+    const inner = u.searchParams.get('u');
+    return Boolean(inner && /\.m3u8(\?|$)/i.test(inner));
+  } catch {
+    return /\.m3u8(\?|$)/i.test(String(raw || ''));
+  }
+}
+
+function destroyHls() {
+  if (!hlsPlayer) return;
+  try { hlsPlayer.destroy(); } catch {}
+  hlsPlayer = null;
+}
+
+// Pasang sumber ke <video>: untuk HLS pakai hls.js bila didukung
+// browser, selain itu biarkan native (Safari). Mengembalikan true
+// bila jalur HLS dipakai (errornya datang dari event hls.js, bukan
+// event 'error' video).
+function attachSource(url) {
+  destroyHls();
+  if (isHlsUrl(url) && HlsLib && HlsLib.isSupported()) {
+    const hls = new HlsLib({ maxBufferLength: 30 });
+    hlsPlayer = hls;
+    hls.on(HlsLib.Events.ERROR, (_event, data) => {
+      if (!data?.fatal || hlsPlayer !== hls) return;
+      console.warn('hls.js error fatal:', data.type, data.details);
+      if (tryFallback()) return;
+      setSync('Playlist HLS gagal dimuat — klik Muat ulang untuk mencoba lagi', 'paused');
+      enableBtn.textContent = 'Muat ulang';
+      enableBtn.hidden = false;
+    });
+    hls.loadSource(url);
+    hls.attachMedia(video);
+    return true;
+  }
+  video.src = playableUrl(url);
+  return false;
+}
+
+// Coba playlist /play sekali bila playlist utama (proxy_hls) gagal.
+function tryFallback() {
+  if (!currentFallbackUrl || fallbackTried || currentFallbackUrl === currentUrl) return false;
+  fallbackTried = true;
+  const wasPlaying = !video.paused && !video.ended;
+  const pos = video.currentTime || 0;
+  setSync('Playlist utama gagal — mencoba jalur cadangan…', 'paused');
+  attachSource(currentFallbackUrl);
+  video.load();
+  video.addEventListener('loadedmetadata', function onMeta() {
+    video.removeEventListener('loadedmetadata', onMeta);
+    try { if (pos) video.currentTime = pos; } catch {}
+    if (wasPlaying) tryPlay();
+  });
+  return true;
+}
+
 async function postState(force = false) {
   const targets = rooms.length ? rooms : (room ? [room] : []);
   if (!targets.length || !currentUrl || (applyingRemote && !force)) return;
-  const payload = { videoUrl: currentUrl, playing: !video.paused && !video.ended, position: video.currentTime || 0 };
+  const payload = { videoUrl: currentUrl, fallbackUrl: currentFallbackUrl, playing: !video.paused && !video.ended, position: video.currentTime || 0 };
   await Promise.allSettled(targets.map((r) =>
     fetch(`${apiBase()}/nobar`, {
       method: 'POST',
@@ -424,6 +503,7 @@ function applyState(state) {
   if (!state) return;
   if (state.stopped) {
     // /nobarstop dari bot: hentikan sesi ini di semua peserta
+    destroyHls();
     setSync(state.title ? `Sesi dihentikan: ${state.title}` : 'Sesi nobar dihentikan host', 'stopped');
     try { video.pause(); } catch {}
     if (inDiscord && sdkInstance) {
@@ -440,6 +520,9 @@ function applyState(state) {
     // State dikosongkan bot (/nobar baru tanpa query/hasil): jangan tampilkan video lama
     if (currentUrl) {
       currentUrl = '';
+      currentFallbackUrl = '';
+      fallbackTried = false;
+      destroyHls();
       suppressPostBriefly();
       try { video.pause(); } catch {}
       video.removeAttribute('src');
@@ -454,11 +537,13 @@ function applyState(state) {
   const syncText = state.playing ? `Tersinkron · diputar ${fmtTime(expected)}` : `Terjeda · ${fmtTime(expected)}`;
   setSync(state.title ? `${state.title} — ${syncText}` : syncText, state.playing ? 'playing' : 'paused');
 
+  if (state.fallbackUrl !== undefined) currentFallbackUrl = state.fallbackUrl || '';
   if (state.videoUrl && state.videoUrl !== currentUrl) {
     currentUrl = state.videoUrl;
     srcRetries = 0;
+    fallbackTried = false;
     suppressPostBriefly();
-    video.src = playableUrl(state.videoUrl);
+    attachSource(state.videoUrl);
     video.load();
     video.addEventListener('loadedmetadata', function onMeta() {
       video.removeEventListener('loadedmetadata', onMeta);
@@ -497,14 +582,16 @@ function startSync() {
   setInterval(() => { if (!video.paused && !applyingRemote) postState(); }, 5000);
 }
 
-function loadVideo(url, autoplay = true) {
+function loadVideo(url, autoplay = true, fallbackUrl = '') {
   if (!/^https?:\/\//i.test(url)) return;
   currentUrl = url;
+  currentFallbackUrl = fallbackUrl || '';
+  fallbackTried = false;
   srcRetries = 0;
   // Pilihan user menang atas state remote yang basi selama window ini.
   localOverrideUntil = Date.now() + 8000;
   suppressPostBriefly();
-  video.src = playableUrl(url);
+  attachSource(url);
   video.load();
   // Segera kabari room (posisi 0, paused) supaya video lama cepat tertimpa
   // di backend, bukan menunggu event metadata.
@@ -526,34 +613,31 @@ video.addEventListener('seeked', () => { if (!applyingRemote) postState(); });
 video.addEventListener('playing', () => { srcRetries = 0; if (!video.muted) enableBtn.hidden = true; });
 video.addEventListener('error', () => {
   if (!currentUrl) return;
-  // Coba pulih sendiri dulu: (1) muat ulang lewat proxy dengan cache-buster
-  // (koneksi putus sesaat / proxy 502 sesaat), (2) coba URL direct apa
-  // adanya bila sumber yang dipakai adalah proxy kita. Baru menyerah ke
-  // tombol manual setelah itu.
-  const proxied = video.src.includes('/api/video?');
+  // Error jalur hls.js ditangani event ERROR-nya sendiri (di attachSource).
+  if (hlsPlayer) return;
+  // Playlist utama gagal (native HLS / file langsung): coba fallback
+  // /play sekali untuk judul LK21, lalu muat ulang sumbernya sekali,
+  // baru menyerah ke tombol manual.
+  if (tryFallback()) return;
   if (srcRetries === 0) {
     srcRetries = 1;
-    const target = playableUrl(currentUrl);
-    video.src = target.includes('/api/video?') ? `${target}&_r=${Date.now()}` : target;
+    attachSource(currentUrl);
     video.load();
     return;
   }
-  if (srcRetries === 1 && proxied) {
-    srcRetries = 2;
-    video.src = currentUrl;
-    video.load();
-    return;
-  }
-  setSync('Video gagal dimuat — pastikan URL-nya file video langsung (.mp4/.webm), bukan halaman web', 'paused');
+  setSync(isHlsUrl(currentUrl)
+    ? 'Playlist HLS gagal dimuat — klik Muat ulang untuk mencoba lagi'
+    : 'Video gagal dimuat — pastikan URL-nya file video langsung (.mp4/.webm) atau playlist HLS (.m3u8), bukan halaman web', 'paused');
   enableBtn.textContent = 'Muat ulang';
   enableBtn.hidden = false;
 });
 enableBtn.addEventListener('click', async () => {
-  if (video.error && currentUrl) {
-    // Sumber gagal dimuat: muat ulang lewat proxy, lalu putar
+  if ((video.error || hlsPlayer) && currentUrl) {
+    // Sumber gagal dimuat: pasang ulang sumbernya, lalu putar
     enableBtn.hidden = true;
     srcRetries = 0;
-    video.src = playableUrl(currentUrl);
+    fallbackTried = false;
+    attachSource(currentUrl);
     video.load();
     video.addEventListener('loadedmetadata', async function onMeta() {
       video.removeEventListener('loadedmetadata', onMeta);

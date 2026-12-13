@@ -92,6 +92,7 @@ export default {
     // /nobar ini yang menghidupkan layarnya — host/judul sesi tidak ditimpa.
     let sessionTitle = 'Sesi nobar Activity';
     let registeredSession = null;
+    let conflictExisting = false;
     if (interaction.guildId) {
       const voiceChannelId = interaction.member?.voice?.channelId
         ?? (interaction.channel?.type === ChannelType.GuildVoice ? interaction.channelId : null);
@@ -110,6 +111,7 @@ export default {
       });
       registeredSession = created.session;
       if (created.conflict) {
+        conflictExisting = true;
         addRooms(registeredSession, seedRooms);
         if (registeredSession.status === SessionStatus.LOBBY) {
           markLive(registeredSession, { instanceId, rooms: seedRooms });
@@ -127,6 +129,11 @@ export default {
       // judul sesi saja; pemutaran dilakukan dari daftar film di Activity
       // atau URL yang ditempel peserta di sana.
       const videoUrl = /^https?:\/\//i.test(query) ? query : null;
+      // Sesi yang sudah tercatat (mis. LK21 yang stream-nya sudah
+      // di-seed tombol "Mulai Nobar" / klik sesi dari katalog): membuka
+      // layar lewat /nobar TANPA URL langsung tidak boleh mengosongkan
+      // state room itu — judul/stream sesi tetap apa adanya.
+      if (conflictExisting && !videoUrl) return;
       for (const room of seedRooms) {
         try {
           await fetch(`${apiBase}/api/nobar`, {

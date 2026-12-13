@@ -1,93 +1,133 @@
-import { MessageFlags, SlashCommandBuilder } from 'discord.js';
+import { ChannelType, MessageFlags, SlashCommandBuilder } from 'discord.js';
+import { sessionEmbed, truncate } from '../lk21/embeds.js';
 import {
   activityApiBase,
   fetchActivityState,
   findSession,
-  sessionRoomsFor,
+  findSessionByRef,
+  listSessions,
+  postActivityState,
   sessionTitleText,
-  stopSession,
 } from '../lk21/sessions.js';
+import {
+  sessionAutocompleteChoices,
+  sessionPickRow,
+} from '../lk21/sessionStop.js';
+import { stopNobarSession } from '../lk21/stop.js';
+
+const ACTIVITY_NOTE = {
+  stopped: 'Layar Activity peserta akan tertutup sebentar lagi.',
+  failed: 'State Activity gagal dikirim, tapi sesi sudah ditandai berhenti di bot. Kalau layar nobar masih terbuka, tutup manual ya.',
+  skipped: 'Sesi dihentikan. (Backend Activity tidak dikonfigurasi, jadi layar tidak bisa ditutup dari bot.)',
+};
+
+// Fallback untuk sesi yang tidak tercatat di registry (mis. dibuat versi bot
+// lama sebelum persistensi): hentikan lewat state room Activity apa adanya.
+async function stopLegacyActivity(interaction, apiBase) {
+  const rooms = [...new Set([
+    interaction.channelId,
+    interaction.guildId ? `guild:${interaction.guildId}` : null,
+  ].filter(Boolean))];
+  const state = await fetchActivityState(apiBase, rooms).catch(() => null);
+  if (!state || state.stopped) return false;
+  const ok = await postActivityState(apiBase, rooms, {
+    videoUrl: state.videoUrl ?? '',
+    fallbackUrl: '',
+    playing: false,
+    position: Math.round(state.expectedPosition ?? state.position ?? 0),
+    stopped: true,
+    title: state.title ?? null,
+  }).catch(() => false);
+  await interaction.editReply({
+    content: ok
+      ? '🛑 Sesi Activity di channel ini dihentikan (sesi ini tidak tercatat di registry bot).'
+      : 'Sesi Activity ditemukan tapi gagal dihentikan. Coba lagi sebentar lagi ya.',
+  });
+  return true;
+}
 
 /**
- * /nobarstop — hentikan sesi nobar di channel/voice ini.
- * Bot men-set state room (channelId) ke stopped di backend activity;
- * semua client activity yang sedang polling akan menutup dirinya
- * (sdk.close()) dalam ~1,5 detik. Sesi yang tercatat di registry bot
- * (termasuk lobby dari katalog LK21) ikut dihentikan.
+ * /nobarstop — hentikan SATU sesi nobar pilihan.
+ * Target ditentukan berurutan dari opsi `sesi`, `voice`, voice channel
+ * tempat pemakai berada, lalu sesi di text channel yang sama. Kalau masih
+ * ambigu, bot menampilkan menu pilih sesi (tidak pernah menebak).
  */
 export default {
   data: new SlashCommandBuilder()
     .setName('nobarstop')
-    .setDescription('hentikan sesi nobar di channel ini'),
+    .setDescription('hentikan satu sesi nobar pilihan')
+    .addStringOption((option) =>
+      option
+        .setName('sesi')
+        .setDescription('id atau judul sesi (mulai mengetik untuk melihat daftar)')
+        .setRequired(false)
+        .setAutocomplete(true),
+    )
+    .addChannelOption((option) =>
+      option
+        .setName('voice')
+        .setDescription('voice channel sesi yang mau dihentikan')
+        .setRequired(false)
+        .addChannelTypes(ChannelType.GuildVoice),
+    ),
+  async autocomplete(interaction) {
+    const focused = interaction.options.getFocused(true);
+    const sessions = interaction.guildId ? listSessions(interaction.guildId) : [];
+    const choices = focused.name === 'sesi'
+      ? sessionAutocompleteChoices(sessions, focused.value)
+      : [];
+    return interaction.respond(choices).catch(() => {});
+  },
   async execute(interaction) {
-    const apiBase = activityApiBase();
-
-    // Kandidat room sama dengan saat seed: channelId + guild:<guildId>
-    // (Android bisa poll ke room guild kalau channelId-nya kosong),
-    // ditambah room sesi yang tercatat (voice/instance).
-    const session = interaction.guildId
-      ? findSession({
-        guildId: interaction.guildId,
-        voiceChannelId: interaction.member?.voice?.channelId ?? null,
-        textChannelId: interaction.channelId,
-      })
-      : null;
-    const rooms = [...new Set([
-      interaction.channelId,
-      interaction.guildId ? `guild:${interaction.guildId}` : null,
-      ...(session ? sessionRoomsFor(session) : []),
-    ].filter(Boolean))];
-
-    let state = null;
-    if (apiBase) {
-      state = await fetchActivityState(apiBase, rooms).catch((error) => {
-        console.warn(`nobarstop: cek sesi gagal (${error.message})`);
-        return null;
-      });
-      if (state?.stopped) state = null;
-    }
-
-    if (!state && !session) {
+    if (!interaction.inGuild()) {
       return interaction.reply({
-        content: apiBase
-          ? 'tidak ada sesi nobar aktif di channel ini.'
-          : 'ACTIVITY_API_URL belum diset — sesi nobar tidak bisa dikontrol dari bot. Tambahkan di .env bot (lihat ACTIVITY.md).',
+        content: 'command ini hanya bisa dipakai di dalam server.',
         flags: MessageFlags.Ephemeral,
       });
     }
 
-    if (state) {
-      try {
-        // Set stopped ke SEMUA kandidat room supaya client yang poll ke room
-        // manapun (desktop/Android) ikut tertutup.
-        const results = await Promise.allSettled(rooms.map((room) => fetch(`${apiBase}/api/nobar`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            room,
-            videoUrl: state.videoUrl,
-            playing: false,
-            position: Math.round(state.expectedPosition ?? state.position ?? 0),
-            stopped: true,
-            title: state.title ?? (session ? sessionTitleText(session) : null),
-          }),
-          signal: AbortSignal.timeout(5000),
-        }).then((res) => {
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          return res;
-        })));
-        if (results.some((r) => r.status === 'rejected')) throw new Error('sebagian room gagal di-set stopped');
-      } catch (error) {
-        console.error('nobarstop: set state stopped gagal:', error.message);
-        return interaction.reply({
-          content: 'gagal menghentikan sesi nobar, coba lagi ya.',
-          flags: MessageFlags.Ephemeral,
+    const voiceOption = interaction.options.getChannel('voice');
+    const ref = interaction.options.getString('sesi');
+    const memberVoiceId = interaction.member?.voice?.channelId ?? null;
+
+    // Resolusi ketat: kalau user menyebut sesi/voice spesifik, jangan
+    // jatuh ke sesi lain di channel berbeda.
+    let session = null;
+    if (ref) session = findSessionByRef(interaction.guildId, ref);
+    else if (voiceOption) session = findSession({ guildId: interaction.guildId, voiceChannelId: voiceOption.id });
+    else if (memberVoiceId) session = findSession({ guildId: interaction.guildId, voiceChannelId: memberVoiceId });
+    else session = findSession({ guildId: interaction.guildId, textChannelId: interaction.channelId });
+
+    const sessions = listSessions(interaction.guildId);
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+    if (!session) {
+      if (ref || voiceOption) {
+        return interaction.editReply({
+          content: ref
+            ? `Tidak ada sesi aktif yang cocok dengan "${truncate(ref, 60)}". Cek /nobarlist ya.`
+            : 'Tidak ada sesi nobar aktif di voice channel itu.',
         });
       }
+      if (sessions.length) {
+        return interaction.editReply({
+          content: sessions.length === 1 && !memberVoiceId
+            ? 'Pilih sesi yang mau dihentikan:'
+            : 'Ada beberapa sesi nobar. Pilih yang mau dihentikan:',
+          components: [sessionPickRow(sessions)],
+        });
+      }
+      const apiBase = activityApiBase();
+      if (apiBase && await stopLegacyActivity(interaction, apiBase)) return;
+      return interaction.editReply({
+        content: 'Tidak ada sesi nobar aktif di server ini.',
+      });
     }
 
-    if (session) stopSession(session);
-
-    await interaction.reply({ content: '🛑 sesi nobar dihentikan — activity peserta akan tertutup sebentar lagi.' });
+    const { activity } = await stopNobarSession(session);
+    return interaction.editReply({
+      content: `🛑 **${truncate(sessionTitleText(session), 80)}** dihentikan. ${ACTIVITY_NOTE[activity]}`,
+      embeds: [sessionEmbed(session, { guild: interaction.guild })],
+    });
   },
 };

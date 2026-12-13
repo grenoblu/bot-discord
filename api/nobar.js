@@ -1,6 +1,9 @@
 // State sinkronisasi nobar per room (room = channelId dari SDK / bot).
-// GET  ?room=xxx  -> { state: {videoUrl, playing, position, expectedPosition, updatedAt} | null }
-// POST {room, videoUrl, playing, position} -> simpan state terakhir (last-writer-wins)
+// GET  ?room=xxx  -> { state: {videoUrl, fallbackUrl, playing, position, expectedPosition, updatedAt} | null }
+// POST {room, videoUrl, fallbackUrl?, playing, position} -> simpan state terakhir (last-writer-wins)
+// fallbackUrl (opsional): URL playlist /play LK21 yang dipakai player
+// Activity sebagai cadangan bila playlist utama (proxy_hls) gagal.
+// Client lama yang tidak mengirimnya tidak mengosongkan nilai lama.
 //
 // CATATAN: state disimpan di memory module-scope. Di Vercel serverless ini
 // bertahan selama instance function hangat; cold start bisa mengosongkan
@@ -77,8 +80,20 @@ export default function handler(req, res) {
     const position = Number.isFinite(Number(body.position)) ? Math.max(0, Number(body.position)) : 0;
     // Title tidak dikirim semua client: pertahankan judul sesi terakhir.
     const title = body.title === undefined ? (rooms.get(room)?.title ?? null) : cleanTitle(body.title);
+    // fallbackUrl mengikuti aturan yang sama: undefined = pertahankan,
+    // '' = kosongkan eksplisit, selain itu wajib http(s) valid.
+    let fallbackUrl;
+    if (body.fallbackUrl === undefined) {
+      fallbackUrl = rooms.get(room)?.fallbackUrl ?? '';
+    } else if (body.fallbackUrl === '') {
+      fallbackUrl = '';
+    } else {
+      fallbackUrl = cleanUrl(body.fallbackUrl);
+      if (fallbackUrl === null) return res.status(400).json({ error: 'fallbackUrl invalid' });
+    }
     rooms.set(room, {
       videoUrl,
+      fallbackUrl,
       playing: stopped ? false : Boolean(body.playing),
       position,
       stopped,

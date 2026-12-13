@@ -11,19 +11,62 @@
 // - /search: `q` wajib (400 bila kosong), `type` tidak valid dibaca
 //   sebagai "all", `limit` membatasi jumlah results, `total` = total
 //   kecocokan. Lambat: terukur 12–28 detik -> caller wajib deferReply.
-// - /detail?url=...: URL lk21.de/<slug> selalu 502 ("masih berupa
-//   redirect") karena rantai lk21.de -> tv13 -> /nontondrama?page=.
-//   Mengganti host ke dramamu.lk21.de/<slug> terbukti 200 untuk movie
-//   DAN series. Urutan coba: dramamu dulu, lalu URL asli, terakhir
-//   caller memakai metadata listing (tanpa mengarang detail).
-// - Field detail hanya diambil yang informatif (sinopsis, genre, dst).
-//   `servers` dan URL episode DIBUANG: katalog ini bukan konten berizin
-//   distribusi, jadi tidak ada streaming yang diintegrasikan dari sini.
+// - /detail?url=...: host hasil terbaik TIDAK konsisten (probe ulang):
+//   movie di URL lk21.de asli memberi `servers` lengkap, sedangkan host
+//   dramamu.lk21.de untuk movie yang sama menjawab halaman d21.team
+//   yang salah (judul "Berita Film ...", servers/episodes kosong).
+//   Sebaliknya series utama + halaman episode di lk21.de menjawab 502
+//   "masih berupa redirect", dan dramamu.lk21.de yang bekerja (series
+//   utama: servers kosong + episodes ber-URL final tv1.*; episode:
+//   servers lengkap). Karena itu getDetail mencoba URL asli dulu, lalu
+//   dramamu, dan memilih hasil terbaik menurut skor servers/episodes —
+//   bukan urutan host yang dipaku.
+// - /stream?url=&server=: hasil {server, embed, title, poster, hls,
+//   proxy_hls}. proxy_hls adalah path relatif origin API
+//   (/api/lk21/hls?u=<hls>&s=<signature>) yang me-rewrite segmen ke
+//   proxy yang sama; /hls menolak signature salah/kosong (403).
+//   Segmen direct (duck.*.xyz/*.pict, content-type image/x-pict) tidak
+//   membawa header CORS, jadi player browser wajib memakai proxy_hls
+//   absolut (ACAO *, content-type video/mp2t) — bukan `hls` direct.
+//   Tanpa `server` (atau server tak dikenal) API menjawab server p2p;
+//   server cast/hydrax saat probe menjawab 502 ("verify HTTP 200" /
+//   "Path not found") — kegagalan per-server diteruskan apa adanya.
+// - /play?url=&server=: playlist m3u8 langsung (segmennya relatif ke
+//   /api/lk21/hls?u=&s=... di origin API yang sama); dipakai player
+//   sebagai fallback bila playlist proxy_hls gagal dimuat.
+// - `servers` ({server,url}) dan URL episode {title,url} dari /detail
+//   DIPERTAHANKAN di memori view/sesi (dibutuhkan /stream), tetapi
+//   URL HLS + signature TIDAK pernah di-cache/ditulis ke disk sesi.
 
 const DEFAULT_BASE = 'https://restapi-base.vercel.app/api/lk21';
 const LATEST_TIMEOUT_MS = 20000;
 const SEARCH_TIMEOUT_MS = 60000;
 const DETAIL_TIMEOUT_MS = 25000;
+export const STREAM_TIMEOUT_MS = 20000;
+
+// Cache singkat hasil API: halaman yang sama tidak di-fetch ulang saat user
+// bolak-balik pagination / membuka detail yang sama. Error tidak di-cache.
+const CACHE_TTL_MS = 2 * 60 * 1000;
+const CACHE_MAX = 50;
+const cache = new Map();
+
+export function clearApiCache() {
+  cache.clear();
+}
+
+async function cached(key, fn) {
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value;
+  const promise = fn();
+  cache.set(key, { at: Date.now(), value: promise });
+  if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
+  try {
+    return await promise;
+  } catch (error) {
+    if (cache.get(key)?.value === promise) cache.delete(key);
+    throw error;
+  }
+}
 
 export function lk21Base() {
   return process.env.LK21_API_BASE?.replace(/\/+$/, '') || DEFAULT_BASE;
@@ -114,8 +157,108 @@ export function normalizeItem(raw, sourceType = null) {
   };
 }
 
-// Detail: allowlist field informatif saja. `servers` + URL episode tidak
-// pernah diteruskan (konten tidak berizin untuk streaming).
+// Daftar server dari /detail: [{server, url}] — nama server unik,
+// urutan API dipertahankan. URL server hanya disimpan di memori view
+// (dipakai memilih parameter /stream), tidak pernah ditampilkan mentah.
+export function normalizeServers(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const entry of raw) {
+    const server = str(typeof entry === 'string' ? entry : entry?.server);
+    const url = httpUrl(typeof entry === 'string' ? entry : entry?.url);
+    if (!server || !url || seen.has(server.toLowerCase())) continue;
+    seen.add(server.toLowerCase());
+    out.push({ server, url });
+  }
+  return out;
+}
+
+// Daftar episode dari /detail: [{title, url}]. Entri berjudul
+// "DOWNLOAD"/"Download" dibuang (probe: halaman episode mencampurkan
+// tautan unduhan dadadidi.de di antara episode — bukan target putar).
+export function normalizeEpisodes(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const entry of raw) {
+    const title = str(typeof entry === 'string' ? entry : entry?.title);
+    const url = httpUrl(typeof entry === 'string' ? entry : entry?.url);
+    if (!title || !url) continue;
+    if (/download/i.test(title)) continue;
+    const key = url.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ title, url });
+  }
+  return out;
+}
+
+// Hasil /stream apa adanya. `proxyHls` dipertahankan sebagai path
+// relatif API bila API mengirim begitu (probe menulis begitu).
+export function normalizeStreamResult(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  let proxyHls = null;
+  if (typeof raw.proxy_hls === 'string' && raw.proxy_hls.trim()) {
+    const candidate = raw.proxy_hls.trim();
+    if (candidate.startsWith('/') && !/\s/.test(candidate) && candidate.length <= 2048) {
+      proxyHls = candidate;
+    } else {
+      proxyHls = httpUrl(candidate);
+    }
+  }
+  const hls = httpUrl(raw.hls);
+  if (!proxyHls && !hls) return null;
+  return {
+    server: str(raw.server),
+    embed: httpUrl(raw.embed),
+    title: str(raw.title),
+    poster: httpUrl(raw.poster),
+    hls,
+    proxyHls,
+  };
+}
+
+// URL playlist absolut yang benar-benar dimuat player:
+// proxy_hls (relative diselesaikan terhadap origin LK21_API_BASE),
+// jatuh ke `hls` direct hanya bila proxy_hls tidak ada.
+export function absoluteProxyHls(stream, base = lk21Base()) {
+  if (!stream) return null;
+  if (stream.proxyHls) {
+    try {
+      return new URL(stream.proxyHls, `${base.replace(/\/+$/, '')}/`).href;
+    } catch {
+      return null;
+    }
+  }
+  return stream.hls ?? null;
+}
+
+// Validasi target streaming (dipakai getStream + buildPlayUrl):
+// URL wajib http(s); server bila ada hanya token pendek yang aman.
+export function validateStreamTarget({ url, server } = {}) {
+  const target = httpUrl(url);
+  if (!target) throw new Lk21Error('URL tontonan tidak valid.', { code: 'VALIDATION' });
+  let chosen = null;
+  if (server !== null && server !== undefined && String(server).trim() !== '') {
+    chosen = String(server).trim();
+    if (!/^[A-Za-z0-9_-]{1,32}$/.test(chosen)) {
+      throw new Lk21Error('Nama server tidak valid.', { code: 'VALIDATION' });
+    }
+  }
+  return { url: target, server: chosen };
+}
+
+// URL /play absolut (fallback player). Murni builder — tidak memanggil
+// API; pemuatan playlist-nya terjadi di player Activity.
+export function buildPlayUrl({ url, server } = {}) {
+  const target = validateStreamTarget({ url, server });
+  return `${lk21Base()}/play?url=${encodeURIComponent(target.url)}`
+    + (target.server ? `&server=${encodeURIComponent(target.server)}` : '');
+}
+
+// Detail: field informatif + servers/episodes ber-URL (untuk alur
+// streaming di memori). Field lain dari API dibuang.
 export function normalizeDetail(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const genre = Array.isArray(raw.genre)
@@ -124,11 +267,8 @@ export function normalizeDetail(raw) {
   const cast = Array.isArray(raw.cast)
     ? raw.cast.map(str).filter(Boolean).join(', ') || null
     : str(raw.cast);
-  const episodes = Array.isArray(raw.episodes)
-    ? raw.episodes
-      .map((e) => ({ title: str(typeof e === 'string' ? e : e?.title) || 'Episode' }))
-      .filter((e) => e.title)
-    : [];
+  const episodes = normalizeEpisodes(raw.episodes);
+  const servers = normalizeServers(raw.servers);
   return {
     title: str(raw.title),
     poster: httpUrl(raw.poster),
@@ -144,7 +284,14 @@ export function normalizeDetail(raw) {
     status: str(raw.status),
     language: str(raw.language),
     episodes,
+    servers,
   };
+}
+
+// Skor kelayakan detail untuk streaming: servers (bisa langsung
+// diputar) mengalahkan episodes (masih perlu satu langkah lagi).
+function detailScore(detail) {
+  return (detail?.servers?.length ? 2 : 0) + (detail?.episodes?.length ? 1 : 0);
 }
 
 async function fetchApi(path, timeoutMs) {
@@ -172,30 +319,32 @@ function apiMessageOf(status, data) {
 export async function getLatest({ type = 'movie', page = 1 } = {}) {
   const normType = normalizeTypeLatest(type);
   const normPage = clampPage(page);
-  const { status, data } = await fetchApi(
-    `/latest?type=${normType}&page=${normPage}`,
-    LATEST_TIMEOUT_MS,
-  );
-  if (status !== 200 || data?.status !== true || !data?.result) {
-    throw new Lk21Error(apiMessageOf(status, data), { code: 'API', status, apiMessage: str(data?.message) });
-  }
-  const result = data.result;
-  const seen = new Set();
-  const items = [];
-  for (const raw of [...(result.featured ?? []), ...(result.results ?? [])]) {
-    const item = normalizeItem(raw, normType);
-    if (!item) continue;
-    const key = (item.slug || item.url || item.title).toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    items.push(item);
-  }
-  return {
-    type: normalizeTypeLatest(result.type || normType),
-    page: intOrNull(result.page) ?? normPage,
-    total: intOrNull(result.total) ?? items.length,
-    items,
-  };
+  return cached(`latest:${normType}:${normPage}`, async () => {
+    const { status, data } = await fetchApi(
+      `/latest?type=${normType}&page=${normPage}`,
+      LATEST_TIMEOUT_MS,
+    );
+    if (status !== 200 || data?.status !== true || !data?.result) {
+      throw new Lk21Error(apiMessageOf(status, data), { code: 'API', status, apiMessage: str(data?.message) });
+    }
+    const result = data.result;
+    const seen = new Set();
+    const items = [];
+    for (const raw of [...(result.featured ?? []), ...(result.results ?? [])]) {
+      const item = normalizeItem(raw, normType);
+      if (!item) continue;
+      const key = (item.slug || item.url || item.title).toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      items.push(item);
+    }
+    return {
+      type: normalizeTypeLatest(result.type || normType),
+      page: intOrNull(result.page) ?? normPage,
+      total: intOrNull(result.total) ?? items.length,
+      items,
+    };
+  });
 }
 
 export async function searchLk21({ q, page = 1, type = 'all', limit = 8 } = {}) {
@@ -206,56 +355,92 @@ export async function searchLk21({ q, page = 1, type = 'all', limit = 8 } = {}) 
   const normType = normalizeTypeSearch(type);
   const normPage = clampPage(page);
   const normLimit = clampLimit(limit);
-  const { status, data } = await fetchApi(
-    `/search?q=${encodeURIComponent(query)}&page=${normPage}&type=${normType}&limit=${normLimit}`,
-    SEARCH_TIMEOUT_MS,
-  );
-  if (status !== 200 || data?.status !== true || !data?.result) {
-    throw new Lk21Error(apiMessageOf(status, data), { code: 'API', status, apiMessage: str(data?.message) });
-  }
-  const result = data.result;
-  const items = (result.results ?? []).map((raw) => normalizeItem(raw, normType)).filter(Boolean);
-  return {
-    query,
-    type: normalizeTypeSearch(result.type || normType),
-    page: intOrNull(result.page) ?? normPage,
-    total: intOrNull(result.total) ?? items.length,
-    limit: normLimit,
-    items,
-  };
+  return cached(`search:${normType}:${normPage}:${normLimit}:${query.toLowerCase()}`, async () => {
+    const { status, data } = await fetchApi(
+      `/search?q=${encodeURIComponent(query)}&page=${normPage}&type=${normType}&limit=${normLimit}`,
+      SEARCH_TIMEOUT_MS,
+    );
+    if (status !== 200 || data?.status !== true || !data?.result) {
+      throw new Lk21Error(apiMessageOf(status, data), { code: 'API', status, apiMessage: str(data?.message) });
+    }
+    const result = data.result;
+    const items = (result.results ?? []).map((raw) => normalizeItem(raw, normType)).filter(Boolean);
+    return {
+      query,
+      type: normalizeTypeSearch(result.type || normType),
+      page: intOrNull(result.page) ?? normPage,
+      total: intOrNull(result.total) ?? items.length,
+      limit: normLimit,
+      items,
+    };
+  });
 }
 
-// Ambil detail lewat /detail?url=. Mencoba host dramamu dulu (terbukti
-// tidak redirect), lalu URL asli apa adanya. Gagal semua -> Lk21Error
-// DETAIL_UNAVAILABLE; caller menampilkan metadata listing yang apa
-// adanya dari API (tidak mengarang sinopsis/episode).
+// Ambil detail lewat /detail?url=. Mencoba URL asli dulu, lalu host
+// dramamu.lk21.de/<slug>, dan memilih hasil terbaik menurut skor
+// servers/episodes (host terbaik tidak konsisten antar-judul — lihat
+// catatan probe di atas). Hasil berscore 0 dari kedua kandidat tetap
+// dikembalikan (metadata tampil apa adanya). Semua kandidat gagal
+// -> Lk21Error DETAIL_UNAVAILABLE; caller menampilkan metadata
+// listing yang apa adanya (tidak mengarang sinopsis/episode).
 export async function getDetail(rawUrl) {
   const url = httpUrl(rawUrl);
   if (!url) throw new Lk21Error('URL katalog tidak valid.', { code: 'VALIDATION' });
   const slug = slugOf(url);
   const candidates = [...new Set([
-    slug ? `https://dramamu.lk21.de/${slug}` : null,
     url,
+    slug ? `https://dramamu.lk21.de/${slug}` : null,
   ].filter(Boolean))];
 
-  let lastError = null;
-  for (const candidate of candidates) {
-    let out;
-    try {
-      out = await fetchApi(`/detail?url=${encodeURIComponent(candidate)}`, DETAIL_TIMEOUT_MS);
-    } catch (error) {
-      lastError = error;
-      continue;
+  return cached(`detail:${url}`, async () => {
+    let lastError = null;
+    let best = null;
+    for (const candidate of candidates) {
+      let out;
+      try {
+        out = await fetchApi(`/detail?url=${encodeURIComponent(candidate)}`, DETAIL_TIMEOUT_MS);
+      } catch (error) {
+        lastError = error;
+        continue;
+      }
+      if (out.status === 200 && out.data?.status === true && out.data?.result) {
+        const detail = normalizeDetail(out.data.result);
+        if (detail) {
+          if (!best || detailScore(detail) > detailScore(best)) best = detail;
+          // Servers sudah lengkap: kandidat lain tidak menambah apa-apa.
+          if (detail.servers.length) break;
+          continue;
+        }
+      }
+      lastError = new Lk21Error(apiMessageOf(out.status, out.data), {
+        code: 'DETAIL_UNAVAILABLE',
+        status: out.status,
+        apiMessage: str(out.data?.message),
+      });
     }
-    if (out.status === 200 && out.data?.status === true && out.data?.result) {
-      const detail = normalizeDetail(out.data.result);
-      if (detail) return detail;
-    }
-    lastError = new Lk21Error(apiMessageOf(out.status, out.data), {
-      code: 'DETAIL_UNAVAILABLE',
-      status: out.status,
-      apiMessage: str(out.data?.message),
+    if (best) return best;
+    throw lastError ?? new Lk21Error('Detail tidak tersedia dari API.', { code: 'DETAIL_UNAVAILABLE' });
+  });
+}
+
+// Ambil informasi stream lewat /stream?url=&server=.
+// SENGAJA tidak di-cache: proxy_hls membawa signature per-URL yang
+// bisa kedaluwarsa, dan pemanggilan hanya boleh terjadi saat pengguna
+// benar-benar memulai sesi (handler tombol), bukan saat katalog
+// dirender. Server kosong = parameter dihilangkan (API memilih
+// default-nya sendiri, saat probe: p2p).
+export async function getStream({ url, server } = {}) {
+  const { url: target, server: chosen } = validateStreamTarget({ url, server });
+  const path = `/stream?url=${encodeURIComponent(target)}`
+    + (chosen ? `&server=${encodeURIComponent(chosen)}` : '');
+  const { status, data } = await fetchApi(path, STREAM_TIMEOUT_MS);
+  const result = data?.status === true && status === 200 ? normalizeStreamResult(data.result) : null;
+  if (!result) {
+    throw new Lk21Error(apiMessageOf(status, data), {
+      code: 'STREAM_UNAVAILABLE',
+      status,
+      apiMessage: str(data?.message),
     });
   }
-  throw lastError ?? new Lk21Error('Detail tidak tersedia dari API.', { code: 'DETAIL_UNAVAILABLE' });
+  return result;
 }

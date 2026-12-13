@@ -4,13 +4,25 @@ Fitur `/nobar` membuka **Discord Activity** (web app di dalam Discord) buat nont
 
 | Komponen | Lokasi |
 | --- | --- |
-| Frontend activity (player + daftar film berlisensi terbuka + sync polling) | `activity/index.html` (static, di-host Vercel) |
+| Frontend activity (player HLS hls.js + file langsung + film berlisensi terbuka + sync polling) | `activity/index.html` (static, di-host Vercel) |
 | Token exchange OAuth (`code` → `access_token`) | `api/token.js` (Vercel function) |
 | State sinkronisasi per room (room = channelId) | `api/nobar.js` (Vercel function, memory) |
 | Command bot `/nobar` (`LAUNCH_ACTIVITY` + seed video) | `src/commands/nobar.js` |
 
 Alur: `/nobar [URL/query]` → bot seed state ke `api/nobar` → bot launch activity. Peserta di activity
 poll state tiap 1,5 detik; play/pause/seek oleh siapa pun di activity di-POST balik jadi semua ikut.
+
+**Streaming LK21 dari tombol katalog:** `/nobarlatest`/`/nobarsearch` → pilih judul → detail →
+pilih episode (series) → pilih server → **Mulai Nobar**. Klik terakhir itu memanggil
+`/api/lk21/stream?url={url}&server={server}` **sekali** (tidak ada panggilan otomatis), lalu bot
+men-seed state room sesi ini dengan `videoUrl` = `proxy_hls` absolut
+(`https://restapi-base.vercel.app/api/lk21/hls?u={hls_url}&s={signature}` — segmen direct upstream
+tidak punya CORS, jadi jangan pakai `hls` direct mentah di browser) dan `fallbackUrl` =
+`/api/lk21/play?url={url}&server={server}`. Player memakai hls.js dari CDN (dimuat dinamis seperti
+SDK Discord; Safari boleh native) dan status sinkron berjalan dari `api/nobar.js` seperti biasa.
+Bila server pilihan menjawab error, sesi tetap tercatat tanpa video dan host diberi menu pilih
+server lain untuk retry `/stream` pada sesi yang sama. Signature `proxy_hls` berumur pendek dan
+hanya hidup di state room — tidak disimpan di file sesi bot.
 
 **Catatan state:** disimpan di memory serverless Vercel. Cold start bisa mengosongkan state
 (peserta tinggal pilih video lagi). Cukup untuk nobar personal.

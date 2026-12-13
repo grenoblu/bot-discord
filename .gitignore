@@ -6,3 +6,4 @@ bin/
 
 .vercel
 .env*
+data/nobar-sessions.json
