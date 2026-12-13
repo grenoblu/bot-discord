@@ -100,7 +100,7 @@ export default {
               position: 0,
               stopped: false,
             }),
-            signal: AbortSignal.timeout(10000),
+            signal: AbortSignal.timeout(20000),
           });
         } catch (error) {
           console.warn(`nobar: seed state gagal (${error.message})`);
