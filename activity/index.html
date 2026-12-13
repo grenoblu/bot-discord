@@ -49,9 +49,18 @@
   <button id="enableBtn" hidden>▶ klik buat mulai nonton</button>
 </div>
 <div id="syncInfo">belum ada video dipilih</div>
+<div id="debug" style="padding:0 16px 16px;font-size:11px;color:#72767d;word-break:break-all"></div>
 
 <script type="module">
-import { DiscordSDK, Events } from 'https://cdn.jsdelivr.net/npm/@discord/embedded-app-sdk@1/+esm';
+// SDK dimuat DINAMIS dan optional: kalau CDN gagal (jaringan Android kadang
+// memblokir jsdelivr), polling state tetap jalan memakai room dari URL launch.
+let DiscordSDK = null;
+let Events = null;
+try {
+  ({ DiscordSDK, Events } = await import('https://cdn.jsdelivr.net/npm/@discord/embedded-app-sdk@1/+esm'));
+} catch (err) {
+  console.warn('SDK Discord gagal dimuat:', err);
+}
 
 const FALLBACK_CLIENT_ID = '1581287981375815743';
 const clientId = location.hostname.endsWith('.discordsays.com')
@@ -67,16 +76,30 @@ const queryEl = document.getElementById('query');
 const urlEl = document.getElementById('urlInput');
 const resultsEl = document.getElementById('results');
 
-let room = new URLSearchParams(location.search).get('room');
-// Kandidat room: instanceId DAN channelId. Di sebagian client (Android)
-// channelId bisa kosong/beda, jadi polling & posting dilakukan ke semua kandidat.
-let rooms = [];
+const urlParams = new URLSearchParams(location.search);
+let room = urlParams.get('room');
+// Kandidat room diambil langsung dari URL launch TANPA menunggu SDK ready —
+// param `instance_id`, `channel_id`, `guild_id` pasti ada di URL frame, sedangkan
+// handshake SDK kadang lambat/gagal di Android. Bot men-seed ke instanceId,
+// channelId, dan guild:<guildId>, jadi ketiganya ikut dipoll (poll berhenti di
+// kandidat pertama yang punya state).
+const guildParam = urlParams.get('guild_id');
+let rooms = [...new Set([
+  urlParams.get('instance_id'),
+  urlParams.get('channel_id'),
+  room,
+  guildParam ? `guild:${guildParam}` : null,
+].filter(Boolean))];
 let inDiscord = false;
 let sdkInstance = null;
 let currentUrl = '';
 let applyingRemote = false;
 
-const apiBase = () => (inDiscord ? '/.proxy/api' : '/api');
+// Endpoint backend: di dalam Discord frame SELALU /.proxy/api. Deteksi lewat
+// hostname (*.discordsays.com), bukan flag inDiscord — kalau SDK gagal init
+// di Android, flag tetap false dan fetch ke /api akan 404 (state tak sampai).
+const inDiscordHost = () => location.hostname.endsWith('.discordsays.com');
+const apiBase = () => (inDiscord || inDiscordHost() ? '/.proxy/api' : '/api');
 const setStatus = (t) => { statusEl.textContent = t; };
 
 function directMediaUrl(raw) {
@@ -192,7 +215,7 @@ async function poll() {
       const res = await fetch(`${apiBase()}/nobar?room=${encodeURIComponent(r)}`, { cache: 'no-store' });
       if (!res.ok) continue;
       const data = await res.json();
-      if (data.state) { applyState(data.state); break; }
+      if (data.state) { applyState(data.state); updateDebug(`state@${r.slice(0, 10)}`); break; }
     } catch { /* abaikan gagal poll room ini, coba kandidat berikutnya */ }
   }
 }
@@ -294,6 +317,7 @@ function renderParticipants(list) {
 }
 
 async function initDiscord() {
+  if (!DiscordSDK) throw new Error('SDK tidak termuat (CDN diblokir?)');
   const sdk = new DiscordSDK(clientId);
   sdkInstance = sdk;
   const ready = Promise.race([
@@ -302,7 +326,9 @@ async function initDiscord() {
   ]);
   await ready;
   inDiscord = true;
-  rooms = [...new Set([sdk.instanceId, sdk.channelId].filter(Boolean))];
+  // Gabung dengan kandidat dari URL (jangan timpa — Android bisa punya
+  // channelId kosong sementara URL tetap membawa instance_id).
+  rooms = [...new Set([...rooms, sdk.instanceId, sdk.channelId].filter(Boolean))];
   room = rooms[0] || room;
 
   // Tidak perlu authorize/authenticate: nobar tidak butuh user token.
@@ -327,10 +353,23 @@ async function initDiscord() {
 try {
   await initDiscord();
 } catch (err) {
-  console.warn('mode non-Discord:', err);
-  setStatus(room ? `mode lokal • room ${room}` : 'mode lokal (buka lewat /nobar di Discord buat sinkron bareng)');
+  console.warn('init Discord gagal:', err);
+  setStatus(inDiscordHost()
+    ? `mode frame (SDK: ${err.message})`
+    : (room ? `mode lokal • room ${room}` : 'mode lokal (buka lewat /nobar di Discord buat sinkron bareng)'));
 }
 startSync();
+
+// Garis debug: biar kelihatan di layar Android room mana yang dipoll dan
+// endpoint mana yang dipakai — kalau masih gagal, screenshot baris ini.
+const debugEl = document.getElementById('debug');
+function updateDebug(extra = '') {
+  debugEl.textContent =
+    `mode:${inDiscord ? 'discord' : (inDiscordHost() ? 'frame' : 'lokal')} ` +
+    `api:${apiBase()} rooms:${rooms.join('|') || '-'} ${extra}`;
+}
+updateDebug();
+setInterval(updateDebug, 5000);
 </script>
 </body>
 </html>

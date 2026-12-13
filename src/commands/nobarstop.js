@@ -19,19 +19,27 @@ export default {
       });
     }
 
-    const room = interaction.channelId;
+    // Kandidat room sama dengan saat seed: channelId + guild:<guildId>
+    // (Android bisa poll ke room guild kalau channelId-nya kosong).
+    const rooms = [...new Set([
+      interaction.channelId,
+      interaction.guildId ? `guild:${interaction.guildId}` : null,
+    ].filter(Boolean))];
+
     let state = null;
-    try {
-      const res = await fetch(`${apiBase}/api/nobar?room=${encodeURIComponent(room)}`, {
-        signal: AbortSignal.timeout(5000),
-      });
-      const data = await res.json().catch(() => null);
-      state = data?.state ?? null;
-    } catch (error) {
-      console.warn(`nobarstop: cek sesi gagal (${error.message})`);
+    for (const room of rooms) {
+      try {
+        const res = await fetch(`${apiBase}/api/nobar?room=${encodeURIComponent(room)}`, {
+          signal: AbortSignal.timeout(5000),
+        });
+        const data = await res.json().catch(() => null);
+        if (data?.state && !data.state.stopped) { state = data.state; break; }
+      } catch (error) {
+        console.warn(`nobarstop: cek sesi gagal (${error.message})`);
+      }
     }
 
-    if (!state || state.stopped) {
+    if (!state) {
       return interaction.reply({
         content: 'tidak ada sesi nobar aktif di channel ini.',
         flags: MessageFlags.Ephemeral,
@@ -39,19 +47,23 @@ export default {
     }
 
     try {
-      const res = await fetch(`${apiBase}/api/nobar`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          room,
-          videoUrl: state.videoUrl,
-          playing: false,
-          position: Math.round(state.expectedPosition ?? state.position ?? 0),
-          stopped: true,
-        }),
-        signal: AbortSignal.timeout(5000),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      // Set stopped ke SEMUA kandidat room supaya client yang poll ke room
+      // manapun (desktop/Android) ikut tertutup.
+      for (const room of rooms) {
+        const res = await fetch(`${apiBase}/api/nobar`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            room,
+            videoUrl: state.videoUrl,
+            playing: false,
+            position: Math.round(state.expectedPosition ?? state.position ?? 0),
+            stopped: true,
+          }),
+          signal: AbortSignal.timeout(5000),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      }
     } catch (error) {
       console.error('nobarstop: set state stopped gagal:', error.message);
       return interaction.reply({

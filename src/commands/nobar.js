@@ -71,7 +71,14 @@ export default {
     if (!apiBase) return;
 
     const instanceId = launchResponse?.resource?.activityInstance?.id;
-    const seedRooms = [...new Set([interaction.channelId, instanceId].filter(Boolean))];
+    // Cadangan guild:guildId — channelId bisa kosong di client Android dan
+    // instanceId bisa beda kalau participant masuk lewat jalur lain, tapi
+    // guild_id selalu ada di URL frame activity.
+    const seedRooms = [...new Set([
+      interaction.channelId,
+      instanceId,
+      interaction.guildId ? `guild:${interaction.guildId}` : null,
+    ].filter(Boolean))];
     const query = interaction.options.getString('query')?.trim() ?? '';
 
     // Background: resolve video lalu seed/clear kedua room. Tidak di-await
