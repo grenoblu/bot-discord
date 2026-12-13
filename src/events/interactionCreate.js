@@ -18,6 +18,10 @@ export default {
         try {
           await handler(interaction);
         } catch (error) {
+          if (error.code === 10062) {
+            console.warn(`⚠️ Tombol ${interaction.customId} expired sebelum sempat dibalas (10062).`);
+            return;
+          }
           console.error('❌ Error button:', error);
           if (!interaction.replied && !interaction.deferred) {
             await interaction

@@ -20,25 +20,27 @@ export async function handleMusicButton(interaction) {
     return interaction.reply({ content: 'di-skip', flags: MessageFlags.Ephemeral });
   }
 
+  // Ack dulu, kerja belakangan: interaction harus dibalas <3 detik,
+  // refreshNowPlaying (edit pesan) bisa lambat/kena rate-limit.
   if (action === 'pause') {
     const result = togglePause(interaction.guildId);
     if (!result) {
       return interaction.reply({ content: 'ga bisa di-pause sekarang', flags: MessageFlags.Ephemeral });
     }
-    await refreshNowPlaying(interaction.guildId);
-    return interaction.reply({
+    await interaction.reply({
       content: result === 'paused' ? 'di-pause' : 'lanjut lagi',
       flags: MessageFlags.Ephemeral,
     });
+    return refreshNowPlaying(interaction.guildId);
   }
 
   if (action === 'loop') {
     queue.loop = !queue.loop;
-    await refreshNowPlaying(interaction.guildId);
-    return interaction.reply({
+    await interaction.reply({
       content: queue.loop ? 'loop lagu ini nyala' : 'loop mati',
       flags: MessageFlags.Ephemeral,
     });
+    return refreshNowPlaying(interaction.guildId);
   }
 
   if (action === 'queue') {

@@ -40,11 +40,14 @@ for (const file of readdirSync(eventsPath).filter((f) => f.endsWith('.js'))) {
 
 client.on('error', (error) => console.error('❌ Client error:', error));
 
-// Debug sementara: pantau paket voice dari gateway
-client.on('raw', (packet) => {
-  if (packet.t === 'VOICE_STATE_UPDATE' || packet.t === 'VOICE_SERVER_UPDATE') {
-    console.log(`📡 Gateway ${packet.t}: ${JSON.stringify(packet.d).slice(0, 300)}`);
-  }
+client.on('shardDisconnect', (event, shardId) => {
+  console.log(`⚠️ Gateway shard ${shardId} terputus (code ${event.code}) — discord.js akan reconnect otomatis.`);
+});
+client.on('shardReconnecting', (shardId) => {
+  console.log(`🔄 Gateway shard ${shardId} reconnecting...`);
+});
+client.on('shardError', (error, shardId) => {
+  console.error(`❌ Gateway shard ${shardId} error:`, error.message);
 });
 
 process.on('unhandledRejection', (error) => console.error('❌ Unhandled rejection:', error));
