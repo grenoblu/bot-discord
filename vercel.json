@@ -13,6 +13,9 @@
     },
     "api/video.js": {
       "maxDuration": 60
+    },
+    "api/sfm.js": {
+      "maxDuration": 60
     }
   }
 }

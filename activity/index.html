@@ -294,9 +294,10 @@ async function searchSfm(query) {
   searchBtn.disabled = true;
   resultsEl.textContent = 'mencari…';
   try {
-    // &page=1 wajib: tanpa page API SFM mengembalikan semua hasil (ratusan,
-    // belasan detik) dan pencarian terasa hang di client.
-    const res = await fetch(`https://restapi-base.vercel.app/api/sfm?q=${encodeURIComponent(query)}&page=1`, {
+    // Lewat backend sendiri (/.proxy/api/sfm): fetch langsung ke domain luar
+    // sering gagal di frame Discord, terutama WebView Android. &page=1 wajib:
+    // tanpa page API SFM mengembalikan semua hasil (ratusan, belasan detik).
+    const res = await fetch(`${apiBase()}/sfm?q=${encodeURIComponent(query)}&page=1`, {
       signal: AbortSignal.timeout(30000),
     });
     const data = await res.json().catch(() => null);
@@ -314,8 +315,8 @@ async function searchSfm(query) {
       btn.addEventListener('click', () => loadVideo(media));
       resultsEl.appendChild(btn);
     }
-  } catch {
-    resultsEl.textContent = 'gagal mencari (timeout/jaringan) — coba lagi';
+  } catch (err) {
+    resultsEl.textContent = `gagal mencari (${err?.message || 'timeout/jaringan'}) — coba lagi`;
   } finally {
     searchBtn.disabled = false;
   }
