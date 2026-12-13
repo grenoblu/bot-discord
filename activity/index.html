@@ -69,6 +69,7 @@ const resultsEl = document.getElementById('results');
 
 let room = new URLSearchParams(location.search).get('room');
 let inDiscord = false;
+let sdkInstance = null;
 let currentUrl = '';
 let applyingRemote = false;
 
@@ -133,6 +134,15 @@ function suppressPostBriefly() {
 
 function applyState(state) {
   if (!state) return;
+  if (state.stopped) {
+    // /nobarstop dari bot: hentikan sesi ini di semua peserta
+    syncEl.textContent = '🛑 sesi nobar dihentikan host';
+    try { video.pause(); } catch {}
+    if (inDiscord && sdkInstance) {
+      try { sdkInstance.close(); } catch {}
+    }
+    return;
+  }
   const expected = typeof state.expectedPosition === 'number' ? state.expectedPosition : state.position;
   syncEl.textContent = state.playing ? `sinkron: playing @ ${Math.round(expected)}s` : `sinkron: paused @ ${Math.round(expected)}s`;
 
@@ -249,6 +259,7 @@ function renderParticipants(list) {
 
 async function initDiscord() {
   const sdk = new DiscordSDK(clientId);
+  sdkInstance = sdk;
   const ready = Promise.race([
     sdk.ready(),
     new Promise((_, reject) => setTimeout(() => reject(new Error('ready timeout')), 4000)),

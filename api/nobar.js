@@ -58,13 +58,15 @@ export default function handler(req, res) {
   if (req.method === 'POST') {
     const body = jsonBody(req);
     const room = cleanRoom(body.room);
-    const videoUrl = cleanUrl(body.videoUrl);
+    const stopped = body.stopped === true;
+    const videoUrl = cleanUrl(body.videoUrl) ?? (stopped ? (rooms.get(room)?.videoUrl ?? '') : null);
     if (!room || !videoUrl) return res.status(400).json({ error: 'room & videoUrl valid required' });
     const position = Number.isFinite(Number(body.position)) ? Math.max(0, Number(body.position)) : 0;
     rooms.set(room, {
       videoUrl,
-      playing: Boolean(body.playing),
+      playing: stopped ? false : Boolean(body.playing),
       position,
+      stopped,
       updatedAt: Date.now(),
     });
     return res.status(200).json({ ok: true });
