@@ -1,19 +1,22 @@
 import { Events, MessageFlags } from 'discord.js';
 import { handleMusicButton } from '../music/buttons.js';
+import { handleNobarInteraction } from '../lk21/buttons.js';
 import { handleMenuButton } from '../menu/helpMenu.js';
 import { handleSfmButton } from '../commands/sfm.js';
 
 export default {
   name: Events.InteractionCreate,
   async execute(interaction) {
-    if (interaction.isButton()) {
-      const handler = interaction.customId.startsWith('music:')
-        ? handleMusicButton
-        : interaction.customId.startsWith('sfm:')
-          ? handleSfmButton
-          : interaction.customId.startsWith('menu:')
-            ? handleMenuButton
-            : null;
+    if (interaction.isButton() || interaction.isStringSelectMenu()) {
+      const handler = interaction.customId.startsWith('nobarlk:')
+        ? handleNobarInteraction
+        : interaction.isButton() && interaction.customId.startsWith('music:')
+          ? handleMusicButton
+          : interaction.isButton() && interaction.customId.startsWith('sfm:')
+            ? handleSfmButton
+            : interaction.isButton() && interaction.customId.startsWith('menu:')
+              ? handleMenuButton
+              : null;
       if (handler) {
         try {
           await handler(interaction);
@@ -26,6 +29,11 @@ export default {
           if (!interaction.replied && !interaction.deferred) {
             await interaction
               .reply({ content: 'error nih', flags: MessageFlags.Ephemeral })
+              .catch(() => {});
+          } else if (!interaction.replied) {
+            // Sudah deferUpdate/deferReply (mis. katalog nobar): balas via followUp.
+            await interaction
+              .followUp({ content: 'error nih, coba lagi ya', flags: MessageFlags.Ephemeral })
               .catch(() => {});
           }
         }

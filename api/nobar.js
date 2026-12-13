@@ -30,6 +30,14 @@ function cleanUrl(v) {
   }
 }
 
+// Judul tontonan sesi (opsional, dari bot saat sesi LK21 dibuat/dihentikan).
+// Hanya label tampilan — playback tetap memakai videoUrl seperti biasa.
+function cleanTitle(v) {
+  if (typeof v !== 'string') return null;
+  const t = v.trim();
+  return t ? t.slice(0, 120) : null;
+}
+
 function jsonBody(req) {
   if (!req.body) return {};
   if (typeof req.body === 'string') {
@@ -67,11 +75,14 @@ export default function handler(req, res) {
     }
     if (!room || videoUrl === null) return res.status(400).json({ error: 'room & videoUrl valid required' });
     const position = Number.isFinite(Number(body.position)) ? Math.max(0, Number(body.position)) : 0;
+    // Title tidak dikirim semua client: pertahankan judul sesi terakhir.
+    const title = body.title === undefined ? (rooms.get(room)?.title ?? null) : cleanTitle(body.title);
     rooms.set(room, {
       videoUrl,
       playing: stopped ? false : Boolean(body.playing),
       position,
       stopped,
+      title,
       updatedAt: Date.now(),
     });
     return res.status(200).json({ ok: true });

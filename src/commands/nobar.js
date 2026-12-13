@@ -1,5 +1,12 @@
-import { MessageFlags, SlashCommandBuilder } from 'discord.js';
+import { ChannelType, MessageFlags, SlashCommandBuilder } from 'discord.js';
 import { directMediaUrl, searchSfm } from '../nsfw/sfm.js';
+import {
+  SessionStatus,
+  addRooms,
+  createSession,
+  markLive,
+  sessionTitleText,
+} from '../lk21/sessions.js';
 
 // ApplicationFlags.Embedded (discord-api-types)
 const EMBEDDED_FLAG = 131072;
@@ -81,16 +88,53 @@ export default {
     ].filter(Boolean))];
     const query = interaction.options.getString('query')?.trim() ?? '';
 
+    // Catat sesi untuk /nobarlist + /nobarinfo (isolasi per voice channel).
+    // Kalau di voice yang sama sudah ada sesi lobby dari katalog LK21,
+    // /nobar ini yang menghidupkan layarnya — host/judul sesi tidak ditimpa.
+    let sessionTitle = 'Sesi nobar Activity';
+    let registeredSession = null;
+    if (interaction.guildId) {
+      const voiceChannelId = interaction.member?.voice?.channelId
+        ?? (interaction.channel?.type === ChannelType.GuildVoice ? interaction.channelId : null);
+      sessionTitle = !query
+        ? 'Sesi nobar Activity'
+        : /^https?:\/\//i.test(query)
+          ? 'Video dari URL pilihan'
+          : `Pencarian SFM: ${query}`;
+      const created = createSession({
+        guildId: interaction.guildId,
+        voiceChannelId,
+        textChannelId: interaction.channelId,
+        hostId: interaction.user.id,
+        title: sessionTitle,
+        kind: 'activity',
+      });
+      registeredSession = created.session;
+      if (created.conflict) {
+        addRooms(registeredSession, seedRooms);
+        if (registeredSession.status === SessionStatus.LOBBY) {
+          markLive(registeredSession, { instanceId, rooms: seedRooms });
+        }
+      } else {
+        markLive(registeredSession, { instanceId, rooms: seedRooms });
+      }
+    }
+    const baseTitle = registeredSession ? sessionTitleText(registeredSession) : sessionTitle;
+
     // Background: resolve video lalu seed/clear kedua room. Tidak di-await
     // supaya tidak menabrak batas ack interaction.
     (async () => {
       let videoUrl = null;
+      let resolvedTitle = null;
       if (/^https?:\/\//i.test(query)) {
         videoUrl = query;
       } else if (query) {
         try {
           const results = await searchSfm(query, 1);
-          if (results?.[0]) videoUrl = directMediaUrl(results[0]);
+          if (results?.[0]) {
+            videoUrl = directMediaUrl(results[0]);
+            resolvedTitle = results[0].title || null;
+          }
         } catch {
           videoUrl = null;
         }
@@ -106,6 +150,7 @@ export default {
               playing: Boolean(videoUrl),
               position: 0,
               stopped: false,
+              title: resolvedTitle ?? baseTitle,
             }),
             signal: AbortSignal.timeout(20000),
           });

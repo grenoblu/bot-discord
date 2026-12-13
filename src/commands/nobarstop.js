@@ -1,56 +1,66 @@
 import { MessageFlags, SlashCommandBuilder } from 'discord.js';
+import {
+  activityApiBase,
+  fetchActivityState,
+  findSession,
+  sessionRoomsFor,
+  sessionTitleText,
+  stopSession,
+} from '../lk21/sessions.js';
 
 /**
- * /nobarstop — hentikan sesi nobar di channel ini.
+ * /nobarstop — hentikan sesi nobar di channel/voice ini.
  * Bot men-set state room (channelId) ke stopped di backend activity;
  * semua client activity yang sedang polling akan menutup dirinya
- * (sdk.close()) dalam ~1,5 detik.
+ * (sdk.close()) dalam ~1,5 detik. Sesi yang tercatat di registry bot
+ * (termasuk lobby dari katalog LK21) ikut dihentikan.
  */
 export default {
   data: new SlashCommandBuilder()
     .setName('nobarstop')
     .setDescription('hentikan sesi nobar di channel ini'),
   async execute(interaction) {
-    const apiBase = process.env.ACTIVITY_API_URL?.replace(/\/+$/, '');
-    if (!apiBase) {
-      return interaction.reply({
-        content: 'ACTIVITY_API_URL belum diset — sesi nobar tidak bisa dikontrol dari bot. Tambahkan di .env bot (lihat ACTIVITY.md).',
-        flags: MessageFlags.Ephemeral,
-      });
-    }
+    const apiBase = activityApiBase();
 
     // Kandidat room sama dengan saat seed: channelId + guild:<guildId>
-    // (Android bisa poll ke room guild kalau channelId-nya kosong).
+    // (Android bisa poll ke room guild kalau channelId-nya kosong),
+    // ditambah room sesi yang tercatat (voice/instance).
+    const session = interaction.guildId
+      ? findSession({
+        guildId: interaction.guildId,
+        voiceChannelId: interaction.member?.voice?.channelId ?? null,
+        textChannelId: interaction.channelId,
+      })
+      : null;
     const rooms = [...new Set([
       interaction.channelId,
       interaction.guildId ? `guild:${interaction.guildId}` : null,
+      ...(session ? sessionRoomsFor(session) : []),
     ].filter(Boolean))];
 
     let state = null;
-    for (const room of rooms) {
-      try {
-        const res = await fetch(`${apiBase}/api/nobar?room=${encodeURIComponent(room)}`, {
-          signal: AbortSignal.timeout(5000),
-        });
-        const data = await res.json().catch(() => null);
-        if (data?.state && !data.state.stopped) { state = data.state; break; }
-      } catch (error) {
+    if (apiBase) {
+      state = await fetchActivityState(apiBase, rooms).catch((error) => {
         console.warn(`nobarstop: cek sesi gagal (${error.message})`);
-      }
+        return null;
+      });
+      if (state?.stopped) state = null;
     }
 
-    if (!state) {
+    if (!state && !session) {
       return interaction.reply({
-        content: 'tidak ada sesi nobar aktif di channel ini.',
+        content: apiBase
+          ? 'tidak ada sesi nobar aktif di channel ini.'
+          : 'ACTIVITY_API_URL belum diset — sesi nobar tidak bisa dikontrol dari bot. Tambahkan di .env bot (lihat ACTIVITY.md).',
         flags: MessageFlags.Ephemeral,
       });
     }
 
-    try {
-      // Set stopped ke SEMUA kandidat room supaya client yang poll ke room
-      // manapun (desktop/Android) ikut tertutup.
-      for (const room of rooms) {
-        const res = await fetch(`${apiBase}/api/nobar`, {
+    if (state) {
+      try {
+        // Set stopped ke SEMUA kandidat room supaya client yang poll ke room
+        // manapun (desktop/Android) ikut tertutup.
+        const results = await Promise.allSettled(rooms.map((room) => fetch(`${apiBase}/api/nobar`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -59,18 +69,24 @@ export default {
             playing: false,
             position: Math.round(state.expectedPosition ?? state.position ?? 0),
             stopped: true,
+            title: state.title ?? (session ? sessionTitleText(session) : null),
           }),
           signal: AbortSignal.timeout(5000),
+        }).then((res) => {
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return res;
+        })));
+        if (results.some((r) => r.status === 'rejected')) throw new Error('sebagian room gagal di-set stopped');
+      } catch (error) {
+        console.error('nobarstop: set state stopped gagal:', error.message);
+        return interaction.reply({
+          content: 'gagal menghentikan sesi nobar, coba lagi ya.',
+          flags: MessageFlags.Ephemeral,
         });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
       }
-    } catch (error) {
-      console.error('nobarstop: set state stopped gagal:', error.message);
-      return interaction.reply({
-        content: 'gagal menghentikan sesi nobar, coba lagi ya.',
-        flags: MessageFlags.Ephemeral,
-      });
     }
+
+    if (session) stopSession(session);
 
     await interaction.reply({ content: '🛑 sesi nobar dihentikan — activity peserta akan tertutup sebentar lagi.' });
   },

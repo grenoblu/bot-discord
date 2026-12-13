@@ -66,6 +66,15 @@
     letter-spacing: 0.14em;
     text-transform: uppercase;
   }
+  .brand-tag {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--faint);
+    border-left: 1px solid var(--line);
+    padding-left: 10px;
+  }
   .status-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   #status {
     font-size: 12px;
@@ -258,6 +267,7 @@
     <div class="brand">
       <span class="brand-mark">CX</span>
       <span class="brand-name">Nobar</span>
+      <span class="brand-tag">Midnight Cinema</span>
     </div>
     <div class="status-line">
       <span id="status">menyambung ke Discord…</span>
@@ -424,7 +434,7 @@ function applyState(state) {
   if (!state) return;
   if (state.stopped) {
     // /nobarstop dari bot: hentikan sesi ini di semua peserta
-    setSync('Sesi nobar dihentikan host', 'stopped');
+    setSync(state.title ? `Sesi dihentikan: ${state.title}` : 'Sesi nobar dihentikan host', 'stopped');
     try { video.pause(); } catch {}
     if (inDiscord && sdkInstance) {
       try { sdkInstance.close(); } catch {}
@@ -445,11 +455,14 @@ function applyState(state) {
       video.removeAttribute('src');
       video.load();
     }
-    setSync('Belum ada video dipilih', 'idle');
+    // Sesi LK21 dari bot membawa judul tanpa video: tampilkan judulnya
+    // sebagai konteks sesi, bukan kotak kosong tanpa penjelasan.
+    setSync(state.title ? `Sesi: ${state.title} — pilih video untuk mulai` : 'Belum ada video dipilih', 'idle');
     return;
   }
   const expected = typeof state.expectedPosition === 'number' ? state.expectedPosition : state.position;
-  setSync(state.playing ? `Tersinkron · diputar ${fmtTime(expected)}` : `Terjeda · ${fmtTime(expected)}`, state.playing ? 'playing' : 'paused');
+  const syncText = state.playing ? `Tersinkron · diputar ${fmtTime(expected)}` : `Terjeda · ${fmtTime(expected)}`;
+  setSync(state.title ? `${state.title} — ${syncText}` : syncText, state.playing ? 'playing' : 'paused');
 
   if (state.videoUrl && state.videoUrl !== currentUrl) {
     currentUrl = state.videoUrl;
