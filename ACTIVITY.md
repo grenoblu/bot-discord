@@ -36,10 +36,12 @@ Repo ini punya `vercel.json` + `api/*.js` + folder `activity/`, jadi tinggal dep
 discord.com/developers/applications → bot ini → **Activities**:
 
 - Enable **Activities**.
-- **URL Mappings**: Prefix `proxy` → Target domain Vercel kamu **tanpa `https://`**
-  (mis. `bot-discord.vercel.app`).
-  Activity akan dilayani di `https://1581287981375815743.discordsays.com/proxy/activity/index.html`
-  dan request `/.proxy/api/...` dari activity diteruskan ke `https://<domain-vercel>/api/...`.
+- **URL Mappings → Root Mapping**: Prefix `/` → Target = domain Vercel **kamu sendiri**
+  **tanpa `https://`** (mis. `bot-discord.vercel.app`, dari langkah 1).
+  ⚠️ Jangan isi `restapi-base.vercel.app` — itu API SFM punya orang, hanya dipakai activity
+  buat cari data video, bukan buat hosting activity-nya.
+  Root `/` di Vercel di-rewrite ke `activity/index.html` (lihat `rewrites` di `vercel.json`),
+  dan request `/.proxy/api/...` dari activity diteruskan Discord ke `https://<domain-vercel>/api/...`.
 
 ### 3. Sambungkan bot ke backend activity
 
