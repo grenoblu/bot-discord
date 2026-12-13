@@ -94,6 +94,10 @@ let inDiscord = false;
 let sdkInstance = null;
 let currentUrl = '';
 let applyingRemote = false;
+// Sampai timestamp ini, state remote DIABAIKAN (kecuali stopped): setelah user
+// memilih video sendiri, poll bisa masih membawa video LAMA dari backend dan
+// menimpanya balik. Diperpanjang tiap kali user memilih video.
+let localOverrideUntil = 0;
 
 // Endpoint backend: di dalam Discord frame SELALU /.proxy/api. Deteksi lewat
 // hostname (*.discordsays.com), bukan flag inDiscord — kalau SDK gagal init
@@ -120,9 +124,9 @@ function playableUrl(direct) {
   return direct;
 }
 
-async function postState() {
+async function postState(force = false) {
   const targets = rooms.length ? rooms : (room ? [room] : []);
-  if (!targets.length || !currentUrl || applyingRemote) return;
+  if (!targets.length || !currentUrl || (applyingRemote && !force)) return;
   const payload = { videoUrl: currentUrl, playing: !video.paused && !video.ended, position: video.currentTime || 0 };
   await Promise.allSettled(targets.map((r) =>
     fetch(`${apiBase()}/nobar`, {
@@ -169,6 +173,11 @@ function applyState(state) {
     if (inDiscord && sdkInstance) {
       try { sdkInstance.close(); } catch {}
     }
+    return;
+  }
+  if (Date.now() < localOverrideUntil) {
+    // Baru saja user memilih video di halaman ini: state remote masih basi
+    // (video lama) sampai POST kita sampai. Jangan timpa pilihan lokal.
     return;
   }
   if (!state.videoUrl) {
@@ -231,14 +240,19 @@ function startSync() {
 function loadVideo(url, autoplay = true) {
   if (!/^https?:\/\//i.test(url)) return;
   currentUrl = url;
+  // Pilihan user menang atas state remote yang basi selama window ini.
+  localOverrideUntil = Date.now() + 8000;
   suppressPostBriefly();
   video.src = playableUrl(url);
   video.load();
+  // Segera kabari room (posisi 0, paused) supaya video lama cepat tertimpa
+  // di backend, bukan menunggu event metadata.
+  postState(true);
   video.addEventListener('loadedmetadata', function onMeta() {
     video.removeEventListener('loadedmetadata', onMeta);
     try { video.currentTime = 0; } catch {}
     if (autoplay) tryPlay();
-    setTimeout(() => { applyingRemote = false; postState(); }, 650);
+    postState(true);
   });
 }
 
