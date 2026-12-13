@@ -3,53 +3,293 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Cx Nobar — Nonton Bareng</title>
+<title>Cx Nobar</title>
 <style>
-  :root { color-scheme: dark; }
+  :root {
+    color-scheme: dark;
+    --bg: #0b0c0f;
+    --panel: #14161b;
+    --panel-2: #1a1d23;
+    --line: #262a32;
+    --line-soft: #1f2229;
+    --text: #e9ebee;
+    --muted: #8b919c;
+    --faint: #5d636e;
+    --accent: #f3b64b;
+    --accent-soft: rgba(243, 182, 75, 0.12);
+    --accent-ink: #1c1405;
+    --ok: #57d38c;
+    --warn: #f3b64b;
+    --stop: #e5674f;
+    --mono: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #1e1f22; color: #f2f3f5; }
-  header { padding: 14px 16px 8px; }
-  h1 { font-size: 20px; margin: 0 0 4px; }
-  #status { font-size: 13px; color: #b5bac1; min-height: 18px; }
-  #participants { font-size: 13px; color: #b5bac1; margin-top: 2px; }
-  .row { display: flex; gap: 8px; padding: 8px 16px; flex-wrap: wrap; }
-  input[type="text"] { flex: 1; min-width: 180px; padding: 10px 12px; border-radius: 8px; border: 1px solid #33373d; background: #2b2d31; color: #f2f3f5; font-size: 14px; }
-  button { padding: 10px 14px; border: 0; border-radius: 8px; background: #5865f2; color: #fff; font-size: 14px; cursor: pointer; }
-  button:hover { background: #4752c4; }
-  #results { display: flex; flex-direction: column; gap: 6px; padding: 4px 16px 12px; }
-  #results button { text-align: left; background: #2b2d31; border: 1px solid #33373d; }
-  #results button:hover { background: #35373c; }
-  .stage { position: relative; margin: 4px 16px 16px; }
-  video { width: 100%; max-height: 62vh; background: #000; border-radius: 12px; display: block; }
-  #enableBtn { position: absolute; inset: 0; margin: auto; width: max-content; height: max-content; font-size: 16px; padding: 14px 22px; z-index: 10; touch-action: manipulation; }
+  html, body { min-height: 100%; }
+  body {
+    margin: 0;
+    font-family: var(--sans);
+    background:
+      radial-gradient(1200px 500px at 50% -200px, rgba(243, 182, 75, 0.07), transparent 60%),
+      var(--bg);
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+  }
+  main { max-width: 880px; margin: 0 auto; padding: 18px 16px 48px; }
+
+  /* ---------- header ---------- */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 6px 0 16px;
+    border-bottom: 1px solid var(--line-soft);
+    margin-bottom: 16px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand-mark {
+    display: inline-grid;
+    place-items: center;
+    width: 30px; height: 30px;
+    border-radius: 7px;
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-weight: 800;
+    font-size: 12px;
+    letter-spacing: 0.06em;
+  }
+  .brand-name {
+    font-size: 15px;
+    font-weight: 650;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+  }
+  .status-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  #status {
+    font-size: 12px;
+    color: var(--muted);
+    padding: 4px 10px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--panel);
+  }
+  #participants { font-size: 12px; color: var(--faint); }
+  #participants:not(:empty)::before { content: "Peserta · "; color: var(--faint); }
+
+  /* ---------- stage ---------- */
+  .stage { position: relative; }
+  video {
+    width: 100%;
+    max-height: 62vh;
+    display: block;
+    background: #000;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+  }
+  #enableBtn {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: max-content;
+    height: max-content;
+    padding: 13px 22px;
+    border: 1px solid rgba(243, 182, 75, 0.4);
+    border-radius: 999px;
+    background: rgba(20, 22, 27, 0.82);
+    color: var(--accent);
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    cursor: pointer;
+    backdrop-filter: blur(6px);
+    touch-action: manipulation;
+    z-index: 10;
+  }
+  #enableBtn:hover { background: rgba(28, 31, 38, 0.92); }
+
+  /* ---------- sync ticker ---------- */
+  #syncInfo {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 2px 18px;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--muted);
+  }
+  #syncInfo::before {
+    content: "";
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--faint);
+    flex: none;
+  }
+  #syncInfo[data-mode="playing"]::before { background: var(--ok); box-shadow: 0 0 0 3px rgba(87, 211, 140, 0.15); }
+  #syncInfo[data-mode="paused"]::before { background: var(--warn); }
+  #syncInfo[data-mode="stopped"]::before { background: var(--stop); }
+
+  /* ---------- panels ---------- */
+  .panel {
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--panel);
+    padding: 14px;
+    margin-bottom: 12px;
+  }
+  .panel-quiet { background: transparent; border-style: dashed; }
+  .field-label {
+    display: block;
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--faint);
+    margin: 0 0 8px 2px;
+  }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  input[type="text"] {
+    flex: 1;
+    min-width: 180px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    color: var(--text);
+    font-size: 14px;
+    font-family: var(--sans);
+    outline: none;
+  }
+  input[type="text"]::placeholder { color: var(--faint); }
+  input[type="text"]:focus { border-color: rgba(243, 182, 75, 0.55); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .btn-primary, .btn-ghost {
+    padding: 10px 16px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 650;
+    letter-spacing: 0.02em;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: filter 0.12s ease, background 0.12s ease;
+  }
+  .btn-primary { background: var(--accent); color: var(--accent-ink); }
+  .btn-primary:hover { filter: brightness(1.08); }
+  .btn-primary:disabled { opacity: 0.55; cursor: default; }
+  .btn-ghost { background: transparent; color: var(--muted); border-color: var(--line); }
+  .btn-ghost:hover { color: var(--text); border-color: #343943; }
+
+  /* ---------- results ---------- */
+  .results { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+  .results:empty { margin-top: 0; }
+  .results-note { font-size: 13px; color: var(--muted); padding: 2px; }
+  .result-card {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    text-align: left;
+    padding: 10px 12px;
+    border: 1px solid var(--line-soft);
+    border-radius: 9px;
+    background: var(--panel-2);
+    color: var(--text);
+    font-family: var(--sans);
+    cursor: pointer;
+    transition: border-color 0.12s ease, background 0.12s ease;
+  }
+  .result-card:hover { border-color: rgba(243, 182, 75, 0.35); background: #1e2128; }
+  .result-card:disabled { opacity: 0.45; cursor: default; }
+  .result-badge {
+    flex: none;
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: 0.08em;
+    padding: 4px 6px;
+    border-radius: 5px;
+    border: 1px solid var(--line);
+    color: var(--muted);
+  }
+  .result-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+  .result-title {
+    font-size: 13.5px;
+    font-weight: 550;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .result-meta {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--faint);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .result-chevron { flex: none; color: var(--faint); font-size: 16px; }
+
+  /* ---------- diagnostics ---------- */
+  .diagnostics { margin-top: 14px; border-top: 1px solid var(--line-soft); padding-top: 10px; }
+  .diagnostics summary {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--faint);
+    cursor: pointer;
+    user-select: none;
+  }
+  #debug {
+    margin-top: 8px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--faint);
+    word-break: break-all;
+    line-height: 1.6;
+  }
   [hidden] { display: none !important; }
-  #syncInfo { padding: 0 16px 16px; font-size: 13px; color: #b5bac1; }
 </style>
 </head>
 <body>
-<header>
-  <h1>🎬 Cx Nobar</h1>
-  <div id="status">menyambung ke Discord…</div>
-  <div id="participants"></div>
-</header>
+<main>
+  <header>
+    <div class="brand">
+      <span class="brand-mark">CX</span>
+      <span class="brand-name">Nobar</span>
+    </div>
+    <div class="status-line">
+      <span id="status">menyambung ke Discord…</span>
+      <span id="participants"></span>
+    </div>
+  </header>
 
-<div class="row">
-  <input id="query" type="text" placeholder="cari video sfm… (mis. tifa)" />
-  <button id="searchBtn">Cari</button>
-</div>
-<div id="results"></div>
+  <section class="stage">
+    <video id="player" controls playsinline preload="metadata"></video>
+    <button id="enableBtn" hidden>Klik untuk mulai nonton</button>
+  </section>
+  <div id="syncInfo" data-mode="idle">Belum ada video dipilih</div>
 
-<div class="row">
-  <input id="urlInput" type="text" placeholder="atau tempel URL video langsung (mp4/webm)…" />
-  <button id="urlBtn">Putar</button>
-</div>
+  <section class="panel">
+    <label class="field-label" for="query">Cari video</label>
+    <div class="row">
+      <input id="query" type="text" placeholder="kata kunci, mis. yor briar" />
+      <button id="searchBtn" class="btn-primary">Cari</button>
+    </div>
+    <div id="results" class="results"></div>
+  </section>
 
-<div class="stage">
-  <video id="player" controls playsinline preload="metadata"></video>
-  <button id="enableBtn" hidden>▶ klik buat mulai nonton</button>
-</div>
-<div id="syncInfo">belum ada video dipilih</div>
-<div id="debug" style="padding:0 16px 16px;font-size:11px;color:#72767d;word-break:break-all"></div>
+  <section class="panel panel-quiet">
+    <div class="row">
+      <input id="urlInput" type="text" placeholder="URL video langsung (mp4 / webm)" />
+      <button id="urlBtn" class="btn-ghost">Putar</button>
+    </div>
+  </section>
+
+  <details class="diagnostics">
+    <summary>Diagnostik</summary>
+    <div id="debug"></div>
+  </details>
+</main>
 
 <script type="module">
 // SDK dimuat DINAMIS dan optional: kalau CDN gagal (jaringan Android kadang
@@ -105,6 +345,11 @@ let localOverrideUntil = 0;
 const inDiscordHost = () => location.hostname.endsWith('.discordsays.com');
 const apiBase = () => (inDiscord || inDiscordHost() ? '/.proxy/api' : '/api');
 const setStatus = (t) => { statusEl.textContent = t; };
+const setSync = (text, mode = 'idle') => { syncEl.textContent = text; syncEl.dataset.mode = mode; };
+const fmtTime = (s) => {
+  const total = Math.max(0, Math.round(Number(s) || 0));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+};
 
 function directMediaUrl(raw) {
   try { return new URL(raw).searchParams.get('url') || raw; } catch { return raw; }
@@ -151,10 +396,10 @@ async function tryPlay() {
   try {
     video.muted = true;
     await video.play();
-    enableBtn.textContent = '🔊 klik buat suara';
+    enableBtn.textContent = 'Klik untuk suara';
     enableBtn.hidden = false;
   } catch {
-    enableBtn.textContent = '▶ klik buat mulai nonton';
+    enableBtn.textContent = 'Klik untuk mulai nonton';
     enableBtn.hidden = false;
   }
 }
@@ -168,7 +413,7 @@ function applyState(state) {
   if (!state) return;
   if (state.stopped) {
     // /nobarstop dari bot: hentikan sesi ini di semua peserta
-    syncEl.textContent = '🛑 sesi nobar dihentikan host';
+    setSync('Sesi nobar dihentikan host', 'stopped');
     try { video.pause(); } catch {}
     if (inDiscord && sdkInstance) {
       try { sdkInstance.close(); } catch {}
@@ -189,11 +434,11 @@ function applyState(state) {
       video.removeAttribute('src');
       video.load();
     }
-    syncEl.textContent = 'belum ada video dipilih';
+    setSync('Belum ada video dipilih', 'idle');
     return;
   }
   const expected = typeof state.expectedPosition === 'number' ? state.expectedPosition : state.position;
-  syncEl.textContent = state.playing ? `sinkron: playing @ ${Math.round(expected)}s` : `sinkron: paused @ ${Math.round(expected)}s`;
+  setSync(state.playing ? `Tersinkron · diputar ${fmtTime(expected)}` : `Terjeda · ${fmtTime(expected)}`, state.playing ? 'playing' : 'paused');
 
   if (state.videoUrl && state.videoUrl !== currentUrl) {
     currentUrl = state.videoUrl;
@@ -262,8 +507,8 @@ video.addEventListener('seeked', () => { if (!applyingRemote) postState(); });
 video.addEventListener('playing', () => { if (!video.muted) enableBtn.hidden = true; });
 video.addEventListener('error', () => {
   if (!currentUrl) return;
-  syncEl.textContent = '⚠️ video gagal dimuat dari sumbernya — klik tombol di atas buat muat ulang, atau pilih video/URL lain';
-  enableBtn.textContent = '↻ klik buat muat ulang';
+  setSync('Video gagal dimuat dari sumbernya', 'paused');
+  enableBtn.textContent = 'Muat ulang';
   enableBtn.hidden = false;
 });
 enableBtn.addEventListener('click', async () => {
@@ -287,12 +532,43 @@ enableBtn.addEventListener('click', async () => {
   }
 });
 
+function resultCard(item, media) {
+  const btn = document.createElement('button');
+  btn.className = 'result-card';
+  btn.disabled = !media;
+
+  const badge = document.createElement('span');
+  badge.className = 'result-badge';
+  badge.textContent = item.type?.startsWith('video') ? 'MP4' : 'IMG';
+
+  const body = document.createElement('span');
+  body.className = 'result-body';
+  const title = document.createElement('span');
+  title.className = 'result-title';
+  title.textContent = item.title || media || 'tanpa judul';
+  const meta = document.createElement('span');
+  meta.className = 'result-meta';
+  meta.textContent = [item.category, item.views_count].filter(Boolean).join(' · ') || 'sfmcompile.club';
+  body.append(title, meta);
+
+  const chevron = document.createElement('span');
+  chevron.className = 'result-chevron';
+  chevron.textContent = '›';
+
+  btn.append(badge, body, chevron);
+  btn.addEventListener('click', () => loadVideo(media));
+  return btn;
+}
+
 async function searchSfm(query) {
   const searchBtn = document.getElementById('searchBtn');
   resultsEl.innerHTML = '';
   if (!query) return;
   searchBtn.disabled = true;
-  resultsEl.textContent = 'mencari…';
+  const note = document.createElement('div');
+  note.className = 'results-note';
+  note.textContent = 'Mencari…';
+  resultsEl.appendChild(note);
   try {
     // Lewat backend sendiri (/.proxy/api/sfm): fetch langsung ke domain luar
     // sering gagal di frame Discord, terutama WebView Android. &page=1 wajib:
@@ -304,19 +580,18 @@ async function searchSfm(query) {
     const items = Array.isArray(data?.result) ? data.result : [];
     resultsEl.innerHTML = '';
     if (!items.length) {
-      resultsEl.textContent = 'tidak ada hasil';
+      note.textContent = 'Tidak ada hasil.';
+      resultsEl.appendChild(note);
       return;
     }
     for (const item of items.slice(0, 8)) {
-      const btn = document.createElement('button');
       const media = directMediaUrl(item.video_1 || item.video_2 || '');
-      btn.textContent = `${item.type?.startsWith('video') ? '🎬' : '🖼️'} ${item.title || media}`;
-      btn.disabled = !media;
-      btn.addEventListener('click', () => loadVideo(media));
-      resultsEl.appendChild(btn);
+      resultsEl.appendChild(resultCard(item, media));
     }
   } catch (err) {
-    resultsEl.textContent = `gagal mencari (${err?.message || 'timeout/jaringan'}) — coba lagi`;
+    resultsEl.innerHTML = '';
+    note.textContent = `Gagal mencari (${err?.message || 'timeout/jaringan'}). Coba lagi.`;
+    resultsEl.appendChild(note);
   } finally {
     searchBtn.disabled = false;
   }
@@ -328,7 +603,7 @@ document.getElementById('urlBtn').addEventListener('click', () => loadVideo(urlE
 
 function renderParticipants(list) {
   if (!Array.isArray(list) || !list.length) { participantsEl.textContent = ''; return; }
-  participantsEl.textContent = '👥 ' + list.map((p) => p.global_name || p.username).join(', ');
+  participantsEl.textContent = list.map((p) => p.global_name || p.username).join(', ');
 }
 
 async function initDiscord() {
@@ -351,7 +626,7 @@ async function initDiscord() {
   //  activity bisa jalan tanpa secret sama sekali. Roster peserta tetap
   //  tersedia dari SDK tanpa login.)
   const me = sdk.user;
-  setStatus(me ? `sebagai ${me.global_name || me.username} • room ${room ?? '-'}` : `terhubung • room ${room ?? '-'}`);
+  setStatus(me ? `Masuk sebagai ${me.global_name || me.username}` : 'Terhubung');
 
   try {
     const getParts = sdk.commands.getInstanceConnectedParticipants || sdk.commands.getActivityInstanceConnectedParticipants;
@@ -365,16 +640,6 @@ async function initDiscord() {
   } catch { /* daftar peserta opsional */ }
 }
 
-try {
-  await initDiscord();
-} catch (err) {
-  console.warn('init Discord gagal:', err);
-  setStatus(inDiscordHost()
-    ? `mode frame (SDK: ${err.message})`
-    : (room ? `mode lokal • room ${room}` : 'mode lokal (buka lewat /nobar di Discord buat sinkron bareng)'));
-}
-startSync();
-
 // Garis debug: biar kelihatan di layar Android room mana yang dipoll dan
 // endpoint mana yang dipakai — kalau masih gagal, screenshot baris ini.
 const debugEl = document.getElementById('debug');
@@ -383,6 +648,16 @@ function updateDebug(extra = '') {
     `mode:${inDiscord ? 'discord' : (inDiscordHost() ? 'frame' : 'lokal')} ` +
     `api:${apiBase()} rooms:${rooms.join('|') || '-'} ${extra}`;
 }
+
+try {
+  await initDiscord();
+} catch (err) {
+  console.warn('init Discord gagal:', err);
+  setStatus(inDiscordHost()
+    ? `Mode frame · SDK: ${err.message}`
+    : (room ? `Mode lokal · room ${room}` : 'Mode lokal · buka lewat /nobar di Discord'));
+}
+startSync();
 updateDebug();
 setInterval(updateDebug, 5000);
 </script>
