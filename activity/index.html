@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Cx Nobar — Nonton Bareng</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #1e1f22; color: #f2f3f5; }
+  header { padding: 14px 16px 8px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  #status { font-size: 13px; color: #b5bac1; min-height: 18px; }
+  #participants { font-size: 13px; color: #b5bac1; margin-top: 2px; }
+  .row { display: flex; gap: 8px; padding: 8px 16px; flex-wrap: wrap; }
+  input[type="text"] { flex: 1; min-width: 180px; padding: 10px 12px; border-radius: 8px; border: 1px solid #33373d; background: #2b2d31; color: #f2f3f5; font-size: 14px; }
+  button { padding: 10px 14px; border: 0; border-radius: 8px; background: #5865f2; color: #fff; font-size: 14px; cursor: pointer; }
+  button:hover { background: #4752c4; }
+  #results { display: flex; flex-direction: column; gap: 6px; padding: 4px 16px 12px; }
+  #results button { text-align: left; background: #2b2d31; border: 1px solid #33373d; }
+  #results button:hover { background: #35373c; }
+  .stage { position: relative; margin: 4px 16px 16px; }
+  video { width: 100%; max-height: 62vh; background: #000; border-radius: 12px; display: block; }
+  #enableBtn { position: absolute; inset: 0; margin: auto; width: max-content; height: max-content; font-size: 16px; padding: 14px 22px; }
+  [hidden] { display: none !important; }
+  #syncInfo { padding: 0 16px 16px; font-size: 13px; color: #b5bac1; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🎬 Cx Nobar</h1>
+  <div id="status">menyambung ke Discord…</div>
+  <div id="participants"></div>
+</header>
+
+<div class="row">
+  <input id="query" type="text" placeholder="cari video sfm… (mis. tifa)" />
+  <button id="searchBtn">Cari</button>
+</div>
+<div id="results"></div>
+
+<div class="row">
+  <input id="urlInput" type="text" placeholder="atau tempel URL video langsung (mp4/webm)…" />
+  <button id="urlBtn">Putar</button>
+</div>
+
+<div class="stage">
+  <video id="player" controls playsinline preload="metadata"></video>
+  <button id="enableBtn" hidden>▶ klik buat mulai nonton</button>
+</div>
+<div id="syncInfo">belum ada video dipilih</div>
+
+<script type="module">
+import { DiscordSDK, Events } from 'https://cdn.jsdelivr.net/npm/@discord/embedded-app-sdk@1/+esm';
+
+const FALLBACK_CLIENT_ID = '1581287981375815743';
+const clientId = location.hostname.endsWith('.discordsays.com')
+  ? location.hostname.split('.')[0]
+  : FALLBACK_CLIENT_ID;
+
+const video = document.getElementById('player');
+const statusEl = document.getElementById('status');
+const syncEl = document.getElementById('syncInfo');
+const participantsEl = document.getElementById('participants');
+const enableBtn = document.getElementById('enableBtn');
+const queryEl = document.getElementById('query');
+const urlEl = document.getElementById('urlInput');
+const resultsEl = document.getElementById('results');
+
+let room = new URLSearchParams(location.search).get('room');
+let inDiscord = false;
+let currentUrl = '';
+let applyingRemote = false;
+
+const apiBase = () => (inDiscord ? '/.proxy/api' : '/api');
+const setStatus = (t) => { statusEl.textContent = t; };
+
+function directMediaUrl(raw) {
+  try { return new URL(raw).searchParams.get('url') || raw; } catch { return raw; }
+}
+
+async function postState() {
+  if (!room || !currentUrl || applyingRemote) return;
+  try {
+    await fetch(`${apiBase()}/nobar`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ room, videoUrl: currentUrl, playing: !video.paused && !video.ended, position: video.currentTime || 0 }),
+    });
+  } catch { /* backend belum siap: abaikan */ }
+}
+
+async function tryPlay() {
+  try {
+    await video.play();
+    enableBtn.hidden = true;
+  } catch {
+    enableBtn.hidden = false;
+  }
+}
+
+function suppressPostBriefly() {
+  applyingRemote = true;
+  setTimeout(() => { applyingRemote = false; }, 600);
+}
+
+function applyState(state) {
+  if (!state) return;
+  const expected = typeof state.expectedPosition === 'number' ? state.expectedPosition : state.position;
+  syncEl.textContent = state.playing ? `sinkron: playing @ ${Math.round(expected)}s` : `sinkron: paused @ ${Math.round(expected)}s`;
+
+  if (state.videoUrl && state.videoUrl !== currentUrl) {
+    currentUrl = state.videoUrl;
+    suppressPostBriefly();
+    video.src = state.videoUrl;
+    video.load();
+    video.addEventListener('loadedmetadata', function onMeta() {
+      video.removeEventListener('loadedmetadata', onMeta);
+      try { video.currentTime = expected || 0; } catch {}
+      if (state.playing) tryPlay();
+    });
+    return;
+  }
+
+  suppressPostBriefly();
+  if (Number.isFinite(expected) && Math.abs(video.currentTime - expected) > 1.5) {
+    try { video.currentTime = expected; } catch {}
+  }
+  if (state.playing && video.paused) tryPlay();
+  if (!state.playing && !video.paused) video.pause();
+}
+
+async function poll() {
+  if (!room) return;
+  try {
+    const res = await fetch(`${apiBase()}/nobar?room=${encodeURIComponent(room)}`, { cache: 'no-store' });
+    if (!res.ok) return;
+    const data = await res.json();
+    applyState(data.state);
+  } catch { /* abaikan gagal poll */ }
+}
+
+function startSync() {
+  if (!room) return;
+  poll();
+  setInterval(poll, 1500);
+  setInterval(() => { if (!video.paused && !applyingRemote) postState(); }, 5000);
+}
+
+function loadVideo(url, autoplay = true) {
+  if (!/^https?:\/\//i.test(url)) return;
+  currentUrl = url;
+  suppressPostBriefly();
+  video.src = url;
+  video.load();
+  video.addEventListener('loadedmetadata', function onMeta() {
+    video.removeEventListener('loadedmetadata', onMeta);
+    try { video.currentTime = 0; } catch {}
+    if (autoplay) tryPlay();
+    setTimeout(() => { applyingRemote = false; postState(); }, 650);
+  });
+}
+
+video.addEventListener('play', () => { enableBtn.hidden = true; if (!applyingRemote) postState(); });
+video.addEventListener('pause', () => { if (!applyingRemote) postState(); });
+video.addEventListener('seeked', () => { if (!applyingRemote) postState(); });
+video.addEventListener('playing', () => { enableBtn.hidden = true; });
+enableBtn.addEventListener('click', () => { tryPlay(); });
+
+async function searchSfm(query) {
+  resultsEl.innerHTML = '';
+  const res = await fetch(`https://restapi-base.vercel.app/api/sfm?q=${encodeURIComponent(query)}`);
+  const data = await res.json().catch(() => null);
+  const items = Array.isArray(data?.result) ? data.result : [];
+  if (!items.length) {
+    resultsEl.textContent = 'tidak ada hasil';
+    return;
+  }
+  for (const item of items.slice(0, 8)) {
+    const btn = document.createElement('button');
+    const media = directMediaUrl(item.video_1 || item.video_2 || '');
+    btn.textContent = `${item.type?.startsWith('video') ? '🎬' : '🖼️'} ${item.title || media}`;
+    btn.disabled = !media;
+    btn.addEventListener('click', () => loadVideo(media));
+    resultsEl.appendChild(btn);
+  }
+}
+
+document.getElementById('searchBtn').addEventListener('click', () => searchSfm(queryEl.value.trim()));
+queryEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') searchSfm(queryEl.value.trim()); });
+document.getElementById('urlBtn').addEventListener('click', () => loadVideo(urlEl.value.trim()));
+
+function renderParticipants(list) {
+  if (!Array.isArray(list) || !list.length) { participantsEl.textContent = ''; return; }
+  participantsEl.textContent = '👥 ' + list.map((p) => p.global_name || p.username).join(', ');
+}
+
+async function initDiscord() {
+  const sdk = new DiscordSDK(clientId);
+  const ready = Promise.race([
+    sdk.ready(),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('ready timeout')), 4000)),
+  ]);
+  await ready;
+  inDiscord = true;
+  room = sdk.channelId || sdk.instanceId || room;
+
+  const { code } = await sdk.commands.authorize({
+    client_id: clientId,
+    response_type: 'code',
+    state: '',
+    prompt: 'none',
+    scope: ['identify', 'applications.commands'],
+  });
+  const tokRes = await fetch('/.proxy/api/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code }),
+  });
+  const tok = await tokRes.json();
+  const auth = await sdk.commands.authenticate({ access_token: tok.access_token });
+  setStatus(`login sebagai ${auth.user.global_name || auth.user.username} • room ${room ?? '-'}`);
+
+  try {
+    const getParts = sdk.commands.getInstanceConnectedParticipants || sdk.commands.getActivityInstanceConnectedParticipants;
+    if (getParts) {
+      const { participants } = await getParts.call(sdk.commands);
+      renderParticipants(participants);
+    }
+    if (Events?.ACTIVITY_INSTANCE_PARTICIPANTS_UPDATE) {
+      await sdk.subscribe(Events.ACTIVITY_INSTANCE_PARTICIPANTS_UPDATE, (e) => renderParticipants(e.participants));
+    }
+  } catch { /* daftar peserta opsional */ }
+}
+
+try {
+  await initDiscord();
+} catch (err) {
+  console.warn('mode non-Discord:', err);
+  setStatus(room ? `mode lokal • room ${room}` : 'mode lokal (buka lewat /nobar di Discord buat sinkron bareng)');
+}
+startSync();
+</script>
+</body>
+</html>

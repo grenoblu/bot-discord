@@ -55,7 +55,7 @@ export function buildBackRow() {
 const GROUPS = [
   { title: 'Musik', names: ['play', 'skip', 'stop'] },
   { title: 'Info', names: ['ping', 'help', 'serverinfo', 'userinfo'] },
-  { title: 'Media', names: ['rule34', 'sfm'] },
+  { title: 'Media', names: ['rule34', 'sfm', 'nobar'] },
 ];
 
 export function buildListEmbed(client) {
