@@ -91,10 +91,23 @@ async function postState() {
 }
 
 async function tryPlay() {
+  // Autoplay bersuara sering diblokir di iframe peserta lain (bukan host).
+  // Urutan: coba bersuara -> gagal: putar muted (selalu boleh) + tampilkan
+  // tombol unmute. Klik tombol unmute tidak panggil play() lagi, cukup
+  // ubah properti muted — itu selalu bisa dipencet peserta mana pun.
   try {
+    video.muted = false;
     await video.play();
     enableBtn.hidden = true;
+    return;
+  } catch { /* lanjut fallback muted */ }
+  try {
+    video.muted = true;
+    await video.play();
+    enableBtn.textContent = '🔊 klik buat suara';
+    enableBtn.hidden = false;
   } catch {
+    enableBtn.textContent = '▶ klik buat mulai nonton';
     enableBtn.hidden = false;
   }
 }
@@ -161,11 +174,19 @@ function loadVideo(url, autoplay = true) {
   });
 }
 
-video.addEventListener('play', () => { enableBtn.hidden = true; if (!applyingRemote) postState(); });
+video.addEventListener('play', () => { if (!video.muted) enableBtn.hidden = true; if (!applyingRemote) postState(); });
 video.addEventListener('pause', () => { if (!applyingRemote) postState(); });
 video.addEventListener('seeked', () => { if (!applyingRemote) postState(); });
-video.addEventListener('playing', () => { enableBtn.hidden = true; });
-enableBtn.addEventListener('click', () => { tryPlay(); });
+video.addEventListener('playing', () => { if (!video.muted) enableBtn.hidden = true; });
+enableBtn.addEventListener('click', async () => {
+  if (video.paused) {
+    await tryPlay();
+  } else {
+    video.muted = false;
+    video.volume = 1;
+    enableBtn.hidden = true;
+  }
+});
 
 async function searchSfm(query) {
   resultsEl.innerHTML = '';
