@@ -80,7 +80,7 @@ export default {
       fetch(`${apiBase}/api/nobar`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ room: interaction.channelId, videoUrl, playing: false, position: 0 }),
+        body: JSON.stringify({ room: interaction.channelId, videoUrl, playing: true, position: 0 }),
         signal: AbortSignal.timeout(5000),
       }).catch((error) => console.warn(`nobar: seed state gagal (${error.message})`));
     }

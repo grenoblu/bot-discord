@@ -64,7 +64,7 @@ npm start        # atau restart server di panel
 
 ```
 /nobar                 buka activity kosong (cari/paste URL di dalam activity)
-/nobar tifa            buka activity dengan video pertama hasil "tifa" ter-seed (paused di 0)
+/nobar tifa            buka activity dengan video pertama hasil "tifa" ter-seed (langsung play dari 0)
 /nobar https://…mp4    buka activity dengan URL itu ter-seed
 ```
 
