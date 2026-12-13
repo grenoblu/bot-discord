@@ -21,7 +21,7 @@
   #results button:hover { background: #35373c; }
   .stage { position: relative; margin: 4px 16px 16px; }
   video { width: 100%; max-height: 62vh; background: #000; border-radius: 12px; display: block; }
-  #enableBtn { position: absolute; inset: 0; margin: auto; width: max-content; height: max-content; font-size: 16px; padding: 14px 22px; }
+  #enableBtn { position: absolute; inset: 0; margin: auto; width: max-content; height: max-content; font-size: 16px; padding: 14px 22px; z-index: 10; touch-action: manipulation; }
   [hidden] { display: none !important; }
   #syncInfo { padding: 0 16px 16px; font-size: 13px; color: #b5bac1; }
 </style>
@@ -79,6 +79,20 @@ function directMediaUrl(raw) {
   try { return new URL(raw).searchParams.get('url') || raw; } catch { return raw; }
 }
 
+// Video sfmcompile.club sering gagal dimuat langsung dari jaringan Indonesia
+// (blokir/cert ISP). Lewatkan lewat proxy backend kita (api/video.js) yang
+// fetch dari server luar Indonesia. State sinkron tetap menyimpan URL asli;
+// yang di-proxy hanya sumber <video>-nya.
+function playableUrl(direct) {
+  try {
+    const u = new URL(direct);
+    if (u.hostname === 'sfmcompile.club' || u.hostname.endsWith('.sfmcompile.club')) {
+      return `${apiBase()}/video?url=${encodeURIComponent(direct)}`;
+    }
+  } catch { /* pakai apa adanya */ }
+  return direct;
+}
+
 async function postState() {
   if (!room || !currentUrl || applyingRemote) return;
   try {
@@ -125,7 +139,7 @@ function applyState(state) {
   if (state.videoUrl && state.videoUrl !== currentUrl) {
     currentUrl = state.videoUrl;
     suppressPostBriefly();
-    video.src = state.videoUrl;
+    video.src = playableUrl(state.videoUrl);
     video.load();
     video.addEventListener('loadedmetadata', function onMeta() {
       video.removeEventListener('loadedmetadata', onMeta);
@@ -164,7 +178,7 @@ function loadVideo(url, autoplay = true) {
   if (!/^https?:\/\//i.test(url)) return;
   currentUrl = url;
   suppressPostBriefly();
-  video.src = url;
+  video.src = playableUrl(url);
   video.load();
   video.addEventListener('loadedmetadata', function onMeta() {
     video.removeEventListener('loadedmetadata', onMeta);
@@ -178,7 +192,24 @@ video.addEventListener('play', () => { if (!video.muted) enableBtn.hidden = true
 video.addEventListener('pause', () => { if (!applyingRemote) postState(); });
 video.addEventListener('seeked', () => { if (!applyingRemote) postState(); });
 video.addEventListener('playing', () => { if (!video.muted) enableBtn.hidden = true; });
+video.addEventListener('error', () => {
+  if (!currentUrl) return;
+  syncEl.textContent = '⚠️ video gagal dimuat dari sumbernya — klik tombol di atas buat muat ulang, atau pilih video/URL lain';
+  enableBtn.textContent = '↻ klik buat muat ulang';
+  enableBtn.hidden = false;
+});
 enableBtn.addEventListener('click', async () => {
+  if (video.error && currentUrl) {
+    // Sumber gagal dimuat: muat ulang lewat proxy, lalu putar
+    enableBtn.hidden = true;
+    video.src = playableUrl(currentUrl);
+    video.load();
+    video.addEventListener('loadedmetadata', function onMeta() {
+      video.removeEventListener('loadedmetadata', onMeta);
+      tryPlay();
+    });
+    return;
+  }
   if (video.paused) {
     await tryPlay();
   } else {
