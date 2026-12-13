@@ -2,6 +2,13 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ffmpegPath from 'ffmpeg-static';
+import { existsSync } from 'node:fs';
+
+// ffmpeg-static (build johnvansickle) butuh AVX2 — CPU Xeon lama di beberapa
+// panel hosting (mis. E5-2670 v2) crash pas decode/encode. Utamakan ffmpeg
+// dari sistem bila ada; di Windows tidak ada /usr/bin/ffmpeg, fallback aman.
+const ffmpegBin = ['/usr/bin/ffmpeg', '/usr/local/bin/ffmpeg'].find((p) => existsSync(p)) ?? ffmpegPath;
+console.log(`🎵 ffmpeg: ${ffmpegBin}`);
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from 'discord.js';
 import { fetchLyrics, formatTime, lyricIndexAt, parseDurationString } from './lyrics.js';
 import {
@@ -25,7 +32,7 @@ const COMMON_ARGS = [
   '--socket-timeout',
   '10',
   '--ffmpeg-location',
-  path.dirname(ffmpegPath),
+  path.dirname(ffmpegBin),
 ];
 
 const queues = new Map();
@@ -283,7 +290,7 @@ function createResource(url, seekMs = 0) {
   ytdlp.stderr.on('data', (d) => {
     ytdlpErr = (ytdlpErr + d).slice(-2000);
   });
-  const ffmpeg = spawn(ffmpegPath, [
+  const ffmpeg = spawn(ffmpegBin, [
     '-hide_banner', '-loglevel', 'error',
     '-probesize', '32768', '-analyzeduration', '0',
     '-i', 'pipe:0',
@@ -405,7 +412,7 @@ function createResourceFromUrl(url, seekMs = 0) {
     '-vn', '-f', 'ogg', '-c:a', 'libopus', '-ar', '48000', '-ac', '2', '-b:a', '128k',
     'pipe:1',
   );
-  const ffmpeg = spawn(ffmpegPath, ffmpegArgs);
+  const ffmpeg = spawn(ffmpegBin, ffmpegArgs);
   ffmpeg.on('error', () => {});
   ffmpeg.stderr.on('data', (d) => console.error('ffmpeg:', d.toString().trim()));
   const resource = createAudioResource(ffmpeg.stdout, { inputType: StreamType.OggOpus });
