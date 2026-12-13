@@ -26,7 +26,12 @@ try {
   const route = GUILD_ID
     ? Routes.applicationGuildCommands(CLIENT_ID, GUILD_ID)
     : Routes.applicationCommands(CLIENT_ID);
-  const data = await rest.put(route, { body: commands });
+  // App dengan Activities punya Entry Point command bawaan Discord ("Launch")
+  // yang tidak boleh hilang dalam bulk update (error 50240) — pertahankan apa adanya.
+  const existing = await rest.get(route).catch(() => []);
+  const entryPoints = (Array.isArray(existing) ? existing : []).filter((c) => c.handler === 2);
+  if (entryPoints.length) console.log(`📌 Mempertahankan ${entryPoints.length} Entry Point command bawaan Discord.`);
+  const data = await rest.put(route, { body: [...commands, ...entryPoints] });
   console.log(
     `✅ ${data.length} slash command terdaftar ${GUILD_ID ? `di guild ${GUILD_ID}` : 'secara global (bisa butuh ±1 jam sampai muncul)'}.`,
   );
