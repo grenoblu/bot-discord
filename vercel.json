@@ -10,12 +10,6 @@
     },
     "api/nobar.js": {
       "maxDuration": 10
-    },
-    "api/video.js": {
-      "maxDuration": 60
-    },
-    "api/sfm.js": {
-      "maxDuration": 60
     }
   }
 }

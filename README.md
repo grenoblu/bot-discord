@@ -14,7 +14,6 @@ Bot Discord modular berbasis [discord.js v14](https://discord.js.org) dengan sla
 | `/skip`      | Lewati lagu                     |
 | `/stop`      | Stop musik & keluar dari voice  |
 | `/rule34`    | Cari gambar rule34              |
-| `/sfm`       | Cari video sfm                  |
 
 ## Musik
 

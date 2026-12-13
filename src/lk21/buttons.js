@@ -6,8 +6,8 @@
 // Sinkronisasi playback TIDAK dilakukan Discord voice — itu tugas player
 // di dalam Activity (state per room di `api/nobar`), sama seperti /nobar
 // lama. Tombol di sini hanya membuat sesi + membuka layar Activity; media
-// yang diputar di Activity adalah URL berizin pilihan pengguna (atau
-// katalog SFM bawaan activity), bukan stream dari LK21.
+// yang diputar di Activity adalah URL berizin pilihan pengguna atau film
+// berlisensi terbuka bawaan activity, bukan stream dari LK21.
 import { randomUUID } from 'node:crypto';
 import {
   ActionRowBuilder,
@@ -44,7 +44,7 @@ import {
 const VIEW_SIZE = 8;
 const TOKEN_TTL_MS = 15 * 60 * 1000;
 
-// State katalog per pesan (token di customId), pola sama dengan sfm.js:
+// State katalog per pesan (token di customId):
 // { ownerId, guildId, mode, type, query, limit, apiPage, viewIndex,
 //   pages: Map<apiPage, items[]>, total, endOfPages, detail, expiresAt }
 // detail: { listing, detail|null, detailError, episodeIndex, sessionId }

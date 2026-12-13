@@ -4,7 +4,7 @@ Fitur `/nobar` membuka **Discord Activity** (web app di dalam Discord) buat nont
 
 | Komponen | Lokasi |
 | --- | --- |
-| Frontend activity (player + search SFM + sync polling) | `activity/index.html` (static, di-host Vercel) |
+| Frontend activity (player + daftar film berlisensi terbuka + sync polling) | `activity/index.html` (static, di-host Vercel) |
 | Token exchange OAuth (`code` → `access_token`) | `api/token.js` (Vercel function) |
 | State sinkronisasi per room (room = channelId) | `api/nobar.js` (Vercel function, memory) |
 | Command bot `/nobar` (`LAUNCH_ACTIVITY` + seed video) | `src/commands/nobar.js` |
@@ -37,8 +37,8 @@ discord.com/developers/applications → bot ini → **Activities**:
 - Enable **Activities**.
 - **URL Mappings → Root Mapping**: Prefix `/` → Target = domain Vercel **kamu sendiri**
   **tanpa `https://`** (mis. `bot-discord.vercel.app`, dari langkah 1).
-  ⚠️ Jangan isi `restapi-base.vercel.app` — itu API SFM punya orang, hanya dipakai activity
-  buat cari data video, bukan buat hosting activity-nya.
+  ⚠️ Jangan isi domain API lain — URL mapping harus domain Vercel kamu sendiri
+  (hosting activity ini), bukan domain API katalog.
   Root `/` di Vercel di-rewrite ke `activity/index.html` (lihat `rewrites` di `vercel.json`),
   dan request `/.proxy/api/...` dari activity diteruskan Discord ke `https://<domain-vercel>/api/...`.
 

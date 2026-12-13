@@ -361,17 +361,9 @@ const fmtTime = (s) => {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 };
 
-// Video sfmcompile.club sering gagal dimuat langsung dari jaringan Indonesia
-// (blokir/cert ISP). Lewatkan lewat proxy backend kita (api/video.js) yang
-// fetch dari server luar Indonesia. State sinkron tetap menyimpan URL asli;
-// yang di-proxy hanya sumber <video>-nya.
+// URL video dipakai apa adanya: daftar film berlisensi terbuka bawaan
+// activity dan URL langsung pilihan peserta sama-sama dimuat direct.
 function playableUrl(direct) {
-  try {
-    const u = new URL(direct);
-    if (u.hostname === 'sfmcompile.club' || u.hostname.endsWith('.sfmcompile.club')) {
-      return `${apiBase()}/video?url=${encodeURIComponent(direct)}`;
-    }
-  } catch { /* pakai apa adanya */ }
   return direct;
 }
 

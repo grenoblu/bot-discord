@@ -2,7 +2,6 @@ import { Events, MessageFlags } from 'discord.js';
 import { handleMusicButton } from '../music/buttons.js';
 import { handleNobarInteraction } from '../lk21/buttons.js';
 import { handleMenuButton } from '../menu/helpMenu.js';
-import { handleSfmButton } from '../commands/sfm.js';
 
 export default {
   name: Events.InteractionCreate,
@@ -12,11 +11,9 @@ export default {
         ? handleNobarInteraction
         : interaction.isButton() && interaction.customId.startsWith('music:')
           ? handleMusicButton
-          : interaction.isButton() && interaction.customId.startsWith('sfm:')
-            ? handleSfmButton
-            : interaction.isButton() && interaction.customId.startsWith('menu:')
-              ? handleMenuButton
-              : null;
+          : interaction.isButton() && interaction.customId.startsWith('menu:')
+            ? handleMenuButton
+            : null;
       if (handler) {
         try {
           await handler(interaction);
