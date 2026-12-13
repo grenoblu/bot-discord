@@ -5,13 +5,6 @@ import { directMediaUrl, searchSfm } from '../nsfw/sfm.js';
 const EMBEDDED_FLAG = 131072;
 let flagsCache = { at: 0, embedded: null };
 
-function withTimeout(promise, ms) {
-  return Promise.race([
-    promise,
-    new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms)),
-  ]);
-}
-
 // Cek flag EMBEDDED di app (Activities sudah di-enable di Developer Portal apa belum).
 // Di-cache 5 menit. Gagal cek -> null (perlakukan sebagai "coba launch saja").
 async function checkEmbedded(interaction) {
@@ -30,10 +23,11 @@ async function checkEmbedded(interaction) {
 /**
  * /nobar — buka Discord Activity nonton bareng di channel ini.
  * Query opsional: URL video langsung, atau kata kunci SFM (hasil pertama dipakai).
- * Room sinkronisasi = channelId, state di-seed ke backend activity (Vercel)
- * sebelum activity dibuka supaya semua peserta mulai dari video + posisi 0.
- * Semua langkah sebelum launchActivity dijaga tetap jauh di bawah batas ack 3 detik:
- * cek flag (REST cepat, di-cache), search maks 1,2 detik, seed tidak di-await.
+ * Launch dilakukan DULUAN (ack <3 detik); pencarian + seed jalan di background
+ * sesudahnya karena API SFM bisa lambat belasan detik — frontend polling tiap
+ * 1,5 detik akan menangkap hasilnya begitu tiba. Tanpa query/hasil, state room
+ * dikosongkan supaya video sesi lama tidak ikut tampil.
+ * Room di-seed ke dua kandidat: channelId dan instanceId activity.
  */
 export default {
   data: new SlashCommandBuilder()
@@ -58,22 +52,6 @@ export default {
       });
     }
 
-    const query = interaction.options.getString('query')?.trim() ?? '';
-    let videoUrl = null;
-
-    if (query) {
-      if (/^https?:\/\//i.test(query)) {
-        videoUrl = query;
-      } else {
-        try {
-          const results = await withTimeout(searchSfm(query, 1), 1200);
-          if (results?.[0]) videoUrl = directMediaUrl(results[0]);
-        } catch {
-          videoUrl = null;
-        }
-      }
-    }
-
     let launchResponse = null;
     try {
       launchResponse = await interaction.launchActivity({ withResponse: true });
@@ -89,21 +67,45 @@ export default {
       return;
     }
 
-    // Seed ke kedua kandidat room: channelId (dipakai client desktop) dan
-    // instanceId activity (dipakai client yang channelId-nya kosong, mis. Android).
-    // Tidak di-await: frontend polling tiap 1,5 detik akan menangkap seed ini.
     const apiBase = process.env.ACTIVITY_API_URL?.replace(/\/+$/, '');
-    if (videoUrl && apiBase) {
-      const instanceId = launchResponse?.resource?.activityInstance?.id;
-      const seedRooms = [...new Set([interaction.channelId, instanceId].filter(Boolean))];
-      for (const room of seedRooms) {
-        fetch(`${apiBase}/api/nobar`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ room, videoUrl, playing: true, position: 0 }),
-          signal: AbortSignal.timeout(5000),
-        }).catch((error) => console.warn(`nobar: seed state gagal (${error.message})`));
+    if (!apiBase) return;
+
+    const instanceId = launchResponse?.resource?.activityInstance?.id;
+    const seedRooms = [...new Set([interaction.channelId, instanceId].filter(Boolean))];
+    const query = interaction.options.getString('query')?.trim() ?? '';
+
+    // Background: resolve video lalu seed/clear kedua room. Tidak di-await
+    // supaya tidak menabrak batas ack interaction.
+    (async () => {
+      let videoUrl = null;
+      if (/^https?:\/\//i.test(query)) {
+        videoUrl = query;
+      } else if (query) {
+        try {
+          const results = await searchSfm(query, 1);
+          if (results?.[0]) videoUrl = directMediaUrl(results[0]);
+        } catch {
+          videoUrl = null;
+        }
       }
-    }
+      for (const room of seedRooms) {
+        try {
+          await fetch(`${apiBase}/api/nobar`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              room,
+              videoUrl: videoUrl ?? '',
+              playing: Boolean(videoUrl),
+              position: 0,
+              stopped: false,
+            }),
+            signal: AbortSignal.timeout(10000),
+          });
+        } catch (error) {
+          console.warn(`nobar: seed state gagal (${error.message})`);
+        }
+      }
+    })().catch(() => {});
   },
 };

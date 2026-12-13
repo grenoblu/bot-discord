@@ -59,8 +59,13 @@ export default function handler(req, res) {
     const body = jsonBody(req);
     const room = cleanRoom(body.room);
     const stopped = body.stopped === true;
-    const videoUrl = cleanUrl(body.videoUrl) ?? (stopped ? (rooms.get(room)?.videoUrl ?? '') : null);
-    if (!room || !videoUrl) return res.status(400).json({ error: 'room & videoUrl valid required' });
+    let videoUrl = cleanUrl(body.videoUrl);
+    if (videoUrl === null) {
+      // videoUrl '' eksplisit = kosongkan sesi (dipakai /nobar tanpa hasil/query)
+      if (body.videoUrl === '') videoUrl = '';
+      else if (stopped) videoUrl = rooms.get(room)?.videoUrl ?? '';
+    }
+    if (!room || videoUrl === null) return res.status(400).json({ error: 'room & videoUrl valid required' });
     const position = Number.isFinite(Number(body.position)) ? Math.max(0, Number(body.position)) : 0;
     rooms.set(room, {
       videoUrl,

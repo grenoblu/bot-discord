@@ -148,6 +148,18 @@ function applyState(state) {
     }
     return;
   }
+  if (!state.videoUrl) {
+    // State dikosongkan bot (/nobar baru tanpa query/hasil): jangan tampilkan video lama
+    if (currentUrl) {
+      currentUrl = '';
+      suppressPostBriefly();
+      try { video.pause(); } catch {}
+      video.removeAttribute('src');
+      video.load();
+    }
+    syncEl.textContent = 'belum ada video dipilih';
+    return;
+  }
   const expected = typeof state.expectedPosition === 'number' ? state.expectedPosition : state.position;
   syncEl.textContent = state.playing ? `sinkron: playing @ ${Math.round(expected)}s` : `sinkron: paused @ ${Math.round(expected)}s`;
 
@@ -239,21 +251,36 @@ enableBtn.addEventListener('click', async () => {
 });
 
 async function searchSfm(query) {
+  const searchBtn = document.getElementById('searchBtn');
   resultsEl.innerHTML = '';
-  const res = await fetch(`https://restapi-base.vercel.app/api/sfm?q=${encodeURIComponent(query)}`);
-  const data = await res.json().catch(() => null);
-  const items = Array.isArray(data?.result) ? data.result : [];
-  if (!items.length) {
-    resultsEl.textContent = 'tidak ada hasil';
-    return;
-  }
-  for (const item of items.slice(0, 8)) {
-    const btn = document.createElement('button');
-    const media = directMediaUrl(item.video_1 || item.video_2 || '');
-    btn.textContent = `${item.type?.startsWith('video') ? '🎬' : '🖼️'} ${item.title || media}`;
-    btn.disabled = !media;
-    btn.addEventListener('click', () => loadVideo(media));
-    resultsEl.appendChild(btn);
+  if (!query) return;
+  searchBtn.disabled = true;
+  resultsEl.textContent = 'mencari…';
+  try {
+    // &page=1 wajib: tanpa page API SFM mengembalikan semua hasil (ratusan,
+    // belasan detik) dan pencarian terasa hang di client.
+    const res = await fetch(`https://restapi-base.vercel.app/api/sfm?q=${encodeURIComponent(query)}&page=1`, {
+      signal: AbortSignal.timeout(30000),
+    });
+    const data = await res.json().catch(() => null);
+    const items = Array.isArray(data?.result) ? data.result : [];
+    resultsEl.innerHTML = '';
+    if (!items.length) {
+      resultsEl.textContent = 'tidak ada hasil';
+      return;
+    }
+    for (const item of items.slice(0, 8)) {
+      const btn = document.createElement('button');
+      const media = directMediaUrl(item.video_1 || item.video_2 || '');
+      btn.textContent = `${item.type?.startsWith('video') ? '🎬' : '🖼️'} ${item.title || media}`;
+      btn.disabled = !media;
+      btn.addEventListener('click', () => loadVideo(media));
+      resultsEl.appendChild(btn);
+    }
+  } catch {
+    resultsEl.textContent = 'gagal mencari (timeout/jaringan) — coba lagi';
+  } finally {
+    searchBtn.disabled = false;
   }
 }
 
