@@ -276,7 +276,7 @@
   </header>
 
   <section class="stage">
-    <video id="player" controls playsinline preload="metadata"></video>
+    <video id="player" controls muted playsinline preload="auto"></video>
     <button id="enableBtn" hidden>Klik untuk mulai nonton</button>
   </section>
   <div id="syncInfo" data-mode="idle">Belum ada video dipilih</div>
@@ -346,6 +346,9 @@ let inDiscord = false;
 let sdkInstance = null;
 let currentUrl = '';
 let applyingRemote = false;
+// Percobaan ulang otomatis saat load video gagal (proxy bust, lalu direct)
+// sebelum menyerah ke tombol "Muat ulang" manual.
+let srcRetries = 0;
 // Sampai timestamp ini, state remote DIABAIKAN (kecuali stopped): setelah user
 // memilih video sendiri, poll bisa masih membawa video LAMA dari backend dan
 // menimpanya balik. Diperpanjang tiap kali user memilih video.
@@ -399,20 +402,24 @@ async function tryPlay() {
   // Urutan: coba bersuara -> gagal: putar muted (selalu boleh) + tampilkan
   // tombol unmute. Klik tombol unmute tidak panggil play() lagi, cukup
   // ubah properti muted — itu selalu bisa dipencet peserta mana pun.
+  // Return true/false supaya caller bisa mengirim state sinkron SESUDAH
+  // status play yang sebenarnya diketahui (play() itu async).
   try {
     video.muted = false;
     await video.play();
     enableBtn.hidden = true;
-    return;
+    return true;
   } catch { /* lanjut fallback muted */ }
   try {
     video.muted = true;
     await video.play();
     enableBtn.textContent = 'Klik untuk suara';
     enableBtn.hidden = false;
+    return true;
   } catch {
     enableBtn.textContent = 'Klik untuk mulai nonton';
     enableBtn.hidden = false;
+    return false;
   }
 }
 
@@ -466,6 +473,7 @@ function applyState(state) {
 
   if (state.videoUrl && state.videoUrl !== currentUrl) {
     currentUrl = state.videoUrl;
+    srcRetries = 0;
     suppressPostBriefly();
     video.src = playableUrl(state.videoUrl);
     video.load();
@@ -509,6 +517,7 @@ function startSync() {
 function loadVideo(url, autoplay = true) {
   if (!/^https?:\/\//i.test(url)) return;
   currentUrl = url;
+  srcRetries = 0;
   // Pilihan user menang atas state remote yang basi selama window ini.
   localOverrideUntil = Date.now() + 8000;
   suppressPostBriefly();
@@ -517,20 +526,41 @@ function loadVideo(url, autoplay = true) {
   // Segera kabari room (posisi 0, paused) supaya video lama cepat tertimpa
   // di backend, bukan menunggu event metadata.
   postState(true);
-  video.addEventListener('loadedmetadata', function onMeta() {
+  video.addEventListener('loadedmetadata', async function onMeta() {
     video.removeEventListener('loadedmetadata', onMeta);
     try { video.currentTime = 0; } catch {}
-    if (autoplay) tryPlay();
-    postState(true);
+    if (autoplay) await tryPlay();
+    // Kabari room SETELAH status play diketahui: postState tepat setelah
+    // play() dipanggil bisa mengirim playing:false palsu (play() async,
+    // video masih paused saat itu) dan peserta lain ikut pause.
+    setTimeout(() => postState(true), 300);
   });
 }
 
 video.addEventListener('play', () => { if (!video.muted) enableBtn.hidden = true; if (!applyingRemote) postState(); });
 video.addEventListener('pause', () => { if (!applyingRemote) postState(); });
 video.addEventListener('seeked', () => { if (!applyingRemote) postState(); });
-video.addEventListener('playing', () => { if (!video.muted) enableBtn.hidden = true; });
+video.addEventListener('playing', () => { srcRetries = 0; if (!video.muted) enableBtn.hidden = true; });
 video.addEventListener('error', () => {
   if (!currentUrl) return;
+  // Coba pulih sendiri dulu: (1) muat ulang lewat proxy dengan cache-buster
+  // (koneksi putus sesaat / proxy 502 sesaat), (2) coba URL direct apa
+  // adanya bila sumber yang dipakai adalah proxy kita. Baru menyerah ke
+  // tombol manual setelah itu.
+  const proxied = video.src.includes('/api/video?');
+  if (srcRetries === 0) {
+    srcRetries = 1;
+    const target = playableUrl(currentUrl);
+    video.src = target.includes('/api/video?') ? `${target}&_r=${Date.now()}` : target;
+    video.load();
+    return;
+  }
+  if (srcRetries === 1 && proxied) {
+    srcRetries = 2;
+    video.src = currentUrl;
+    video.load();
+    return;
+  }
   setSync('Video gagal dimuat dari sumbernya', 'paused');
   enableBtn.textContent = 'Muat ulang';
   enableBtn.hidden = false;
@@ -539,11 +569,13 @@ enableBtn.addEventListener('click', async () => {
   if (video.error && currentUrl) {
     // Sumber gagal dimuat: muat ulang lewat proxy, lalu putar
     enableBtn.hidden = true;
+    srcRetries = 0;
     video.src = playableUrl(currentUrl);
     video.load();
-    video.addEventListener('loadedmetadata', function onMeta() {
+    video.addEventListener('loadedmetadata', async function onMeta() {
       video.removeEventListener('loadedmetadata', onMeta);
-      tryPlay();
+      await tryPlay();
+      setTimeout(() => postState(true), 300);
     });
     return;
   }
