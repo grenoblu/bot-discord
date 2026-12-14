@@ -11,6 +11,9 @@ Fitur `/nobar` membuka **Discord Activity** (web app di dalam Discord) buat nont
 
 Alur: `/nobar [URL/query]` → bot seed state ke `api/nobar` → bot launch activity. Peserta di activity
 poll state tiap 1,5 detik; play/pause/seek oleh siapa pun di activity di-POST balik jadi semua ikut,
+komentar live per room (`api/nobar` action `comment`, dipoll 2,5 detik) tampil di panel chat Activity
+dengan toast pop-up untuk komentar baru dari peserta lain; layout landscape menaruh komentar di
+sidebar kanan video,
 sedangkan posting posisi berkala hanya dilakukan leader sinkron (writer terakhir) supaya client
 yang sedang buffering tidak menarik semua peserta loncat/pause sendiri.
 

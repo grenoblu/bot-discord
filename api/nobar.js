@@ -1,24 +1,53 @@
 // State sinkronisasi nobar per room (room = channelId dari SDK / bot).
 // GET  ?room=xxx  -> { state: {videoUrl, fallbackUrl, writerId, playing, position, expectedPosition, updatedAt} | null }
 // POST {room, videoUrl, fallbackUrl?, writerId?, playing, position} -> simpan state terakhir (last-writer-wins)
+// GET  ?room=xxx&comments=1&after=<seq> -> { comments: [{seq,id,name,text,writerId,ts}] } (seq > after)
+// POST {room, action:'comment', name, text, cid, writerId} -> tambah komentar room (maks 100 terakhir)
 // fallbackUrl (opsional): URL playlist /play LK21 yang dipakai player
 // Activity sebagai cadangan bila playlist utama (proxy_hls) gagal.
 // Client lama yang tidak mengirimnya tidak mengosongkan nilai lama.
 // writerId (opsional): id client pemposting — dipakai frontend untuk
 // pemilihan leader (hanya leader yang memposting posisi berkala).
+// Komentar: disimpan in-memory per room seperti state (maks 100/room,
+// seq naik per room). cid = id client unik untuk dedupe optimistic UI.
 //
 // CATATAN: state disimpan di memory module-scope. Di Vercel serverless ini
 // bertahan selama instance function hangat; cold start bisa mengosongkan
 // state (peserta cukup set ulang video). Cukup untuk nobar personal.
 
 const rooms = new Map();
+const commentsByRoom = new Map();
+const commentSeqByRoom = new Map();
 const TTL_MS = 6 * 60 * 60 * 1000;
+const COMMENTS_MAX = 100;
 
 function prune() {
   const now = Date.now();
   for (const [room, s] of rooms) {
     if (now - s.updatedAt > TTL_MS) rooms.delete(room);
   }
+  for (const [room, list] of commentsByRoom) {
+    const fresh = list.filter((c) => now - c.ts <= TTL_MS);
+    if (fresh.length) commentsByRoom.set(room, fresh);
+    else { commentsByRoom.delete(room); commentSeqByRoom.delete(room); }
+  }
+}
+
+function cleanCommentName(v) {
+  if (typeof v !== 'string') return 'Anon';
+  const t = v.replace(/[<>\r\n]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+  return t || 'Anon';
+}
+
+function cleanCommentText(v) {
+  if (typeof v !== 'string') return null;
+  const t = v.replace(/\s+/g, ' ').trim().slice(0, 300);
+  return t || null;
+}
+
+function listComments(room, after = 0) {
+  const list = commentsByRoom.get(room) ?? [];
+  return list.filter((c) => c.seq > after);
 }
 
 function cleanRoom(v) {
@@ -66,8 +95,13 @@ export default function handler(req, res) {
   prune();
 
   if (req.method === 'GET') {
-    const room = cleanRoom(new URL(req.url, 'http://localhost').searchParams.get('room'));
+    const params = new URL(req.url, 'http://localhost').searchParams;
+    const room = cleanRoom(params.get('room'));
     if (!room) return res.status(400).json({ error: 'room required' });
+    if (params.get('comments') === '1') {
+      const after = Math.max(0, Math.floor(Number(params.get('after')) || 0));
+      return res.status(200).json({ comments: listComments(room, after) });
+    }
     const s = rooms.get(room);
     if (!s) return res.status(200).json({ state: null });
     // Ekstrapolasi posisi dibatasi 20 detik: bila writer hilang, posisi
@@ -80,6 +114,25 @@ export default function handler(req, res) {
   if (req.method === 'POST') {
     const body = jsonBody(req);
     const room = cleanRoom(body.room);
+    if (body.action === 'comment') {
+      const text = cleanCommentText(body.text);
+      if (!room || !text) return res.status(400).json({ error: 'room & text required' });
+      const seq = (commentSeqByRoom.get(room) ?? 0) + 1;
+      commentSeqByRoom.set(room, seq);
+      const comment = {
+        seq,
+        id: cleanWriterId(body.cid) ?? `c${seq}`,
+        name: cleanCommentName(body.name),
+        text,
+        writerId: cleanWriterId(body.writerId),
+        ts: Date.now(),
+      };
+      const list = commentsByRoom.get(room) ?? [];
+      list.push(comment);
+      if (list.length > COMMENTS_MAX) list.splice(0, list.length - COMMENTS_MAX);
+      commentsByRoom.set(room, list);
+      return res.status(200).json({ ok: true, comment });
+    }
     const stopped = body.stopped === true;
     let videoUrl = cleanUrl(body.videoUrl);
     if (videoUrl === null) {

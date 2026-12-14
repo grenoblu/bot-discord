@@ -219,6 +219,75 @@
   .btn-ghost { background: transparent; color: var(--muted); border-color: var(--line); }
   .btn-ghost:hover { color: var(--text); border-color: #343943; }
 
+  /* ---------- layout + komentar ---------- */
+  .layout { display: flex; flex-direction: column; gap: 12px; }
+  .main-col { min-width: 0; flex: 1 1 auto; }
+  .comments-col { display: flex; flex-direction: column; gap: 10px; margin-bottom: 0; }
+  .comments-head {
+    display: flex; align-items: center; gap: 8px;
+    font-family: var(--mono); font-size: 11px; letter-spacing: 0.1em;
+    text-transform: uppercase; color: var(--muted);
+  }
+  .comment-count { color: var(--accent); }
+  .comment-list {
+    display: flex; flex-direction: column; gap: 8px;
+    overflow-y: auto; max-height: 220px; padding-right: 2px;
+    scroll-behavior: smooth;
+  }
+  .comment {
+    background: var(--panel-2);
+    border: 1px solid var(--line-soft);
+    border-radius: 10px;
+    padding: 8px 10px;
+  }
+  .comment.mine { background: var(--accent-soft); border-color: rgba(243, 182, 75, 0.35); }
+  .comment-meta { display: flex; align-items: baseline; gap: 8px; margin-bottom: 2px; }
+  .cname { font-size: 12px; font-weight: 700; }
+  .ctime { font-size: 10px; color: var(--faint); font-family: var(--mono); }
+  .ctext { font-size: 13px; line-height: 1.45; word-break: break-word; }
+  .comment-empty { font-size: 13px; color: var(--faint); padding: 6px 2px; }
+  .quick-row { display: flex; gap: 6px; flex-wrap: wrap; }
+  .quick-row button {
+    font-size: 17px; line-height: 1; padding: 7px 10px;
+    border-radius: 999px; border: 1px solid var(--line);
+    background: var(--panel-2); cursor: pointer; touch-action: manipulation;
+  }
+  .quick-row button:hover { border-color: var(--accent); }
+  .comment-input-row { margin-top: 2px; }
+
+  /* ---------- toast komentar baru ---------- */
+  #toastWrap {
+    position: fixed; top: 12px; right: 12px; z-index: 60;
+    display: flex; flex-direction: column; gap: 8px;
+    pointer-events: none; max-width: min(320px, 86vw);
+  }
+  .toast {
+    pointer-events: auto; cursor: pointer;
+    background: rgba(20, 22, 27, 0.95);
+    border: 1px solid rgba(243, 182, 75, 0.45);
+    border-radius: 12px; padding: 10px 12px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+    animation: toast-in 0.28s ease both;
+  }
+  .toast.leaving { opacity: 0; transform: translateY(-6px); transition: opacity 0.3s ease, transform 0.3s ease; }
+  .toast .tname { font-size: 12px; font-weight: 700; color: var(--accent); }
+  .toast .ttext { font-size: 13px; margin-top: 2px; word-break: break-word; }
+  @keyframes toast-in {
+    from { opacity: 0; transform: translateY(-10px) scale(0.97); }
+    to { opacity: 1; transform: none; }
+  }
+
+  /* ---------- landscape: video kiri, komentar kanan ---------- */
+  @media (orientation: landscape) {
+    .layout { flex-direction: row; align-items: flex-start; }
+    .comments-col {
+      flex: 0 0 300px;
+      position: sticky; top: 12px;
+      max-height: calc(100dvh - 24px);
+    }
+    .comment-list { flex: 1 1 auto; min-height: 120px; max-height: none; }
+  }
+
   /* ---------- diagnostics ---------- */
   .diagnostics { margin-top: 14px; border-top: 1px solid var(--line-soft); padding-top: 10px; }
   .diagnostics summary {
@@ -255,25 +324,48 @@
     </div>
   </header>
 
-  <section class="stage">
-    <video id="player" controls muted playsinline preload="auto"></video>
-    <button id="enableBtn" hidden>Klik untuk mulai nonton</button>
-    <div id="stoppedOverlay" class="stopped-overlay" hidden>
-      <div class="stopped-card">
-        <strong>Sesi dihentikan host</strong>
-        <span>Sesi nobar sudah dihentikan. Tutup layar Activity ini dengan tombol × di kanan atas frame Discord.</span>
-        <button id="closeActivityBtn" class="btn-primary" type="button">Tutup Activity</button>
-      </div>
-    </div>
-  </section>
-  <div id="syncInfo" data-mode="idle">Belum ada video dipilih</div>
+  <div class="layout">
+    <div class="main-col">
+      <section class="stage">
+        <video id="player" controls muted playsinline preload="auto"></video>
+        <button id="enableBtn" hidden>Klik untuk mulai nonton</button>
+        <div id="stoppedOverlay" class="stopped-overlay" hidden>
+          <div class="stopped-card">
+            <strong>Sesi dihentikan host</strong>
+            <span>Sesi nobar sudah dihentikan. Tutup layar Activity ini dengan tombol × di kanan atas frame Discord.</span>
+            <button id="closeActivityBtn" class="btn-primary" type="button">Tutup Activity</button>
+          </div>
+        </div>
+      </section>
+      <div id="syncInfo" data-mode="idle">Belum ada video dipilih</div>
 
-  <section class="panel panel-quiet">
-    <div class="row">
-      <input id="urlInput" type="text" placeholder="URL video langsung (mp4 / webm / m3u8)" />
-      <button id="urlBtn" class="btn-ghost">Putar</button>
+      <section class="panel panel-quiet">
+        <div class="row">
+          <input id="urlInput" type="text" placeholder="URL video langsung (mp4 / webm / m3u8)" />
+          <button id="urlBtn" class="btn-ghost">Putar</button>
+        </div>
+      </section>
     </div>
-  </section>
+
+    <aside class="comments-col panel">
+      <div class="comments-head"><span>💬 Komentar</span><span id="commentCount" class="comment-count"></span></div>
+      <div id="commentList" class="comment-list">
+        <div class="comment-empty">Belum ada komentar. Jadi yang pertama!</div>
+      </div>
+      <div class="quick-row" id="quickRow">
+        <button type="button" data-emoji="😂" aria-label="kirim 😂">😂</button>
+        <button type="button" data-emoji="🔥" aria-label="kirim 🔥">🔥</button>
+        <button type="button" data-emoji="❤️" aria-label="kirim ❤️">❤️</button>
+        <button type="button" data-emoji="👏" aria-label="kirim 👏">👏</button>
+        <button type="button" data-emoji="😮" aria-label="kirim 😮">😮</button>
+        <button type="button" data-emoji="🎬" aria-label="kirim 🎬">🎬</button>
+      </div>
+      <div class="row comment-input-row">
+        <input id="commentInput" type="text" maxlength="300" placeholder="Tulis komentar…" autocomplete="off" />
+        <button id="commentSend" class="btn-primary" type="button">Kirim</button>
+      </div>
+    </aside>
+  </div>
 
   <details class="diagnostics">
     <summary>Diagnostik</summary>
@@ -324,6 +416,17 @@ const enableBtn = document.getElementById('enableBtn');
 const stoppedOverlay = document.getElementById('stoppedOverlay');
 const closeActivityBtn = document.getElementById('closeActivityBtn');
 const urlEl = document.getElementById('urlInput');
+const commentListEl = document.getElementById('commentList');
+const commentInputEl = document.getElementById('commentInput');
+const commentSendBtn = document.getElementById('commentSend');
+const commentCountEl = document.getElementById('commentCount');
+const toastWrapEl = document.getElementById('toastWrap');
+let myName = 'Anon';
+let bestRoom = null;
+const commentSeqByRoom = new Map();
+const seenCommentIds = new Set();
+let commentsReady = false;
+let commentTotal = 0;
 
 const urlParams = new URLSearchParams(location.search);
 let room = urlParams.get('room');
@@ -841,9 +944,134 @@ async function poll() {
     if (a > b || (a === b && cand.state.stopped && !best.state.stopped)) best = cand;
   }
   if (best) {
+    bestRoom = best.room;
     applyState(best.state);
     updateDebug(`${best.state.stopped ? 'stopped' : 'state'}@${best.room.slice(0, 10)}`);
   }
+}
+
+// ---------- komentar live ----------
+// Dikirim ke SEMUA room kandidat (sama seperti postState) dan dibaca dari
+// room pemenang poll state (bestRoom) — isinya sama di semua room karena
+// setiap pengirim mem-posting ke semuanya. cid client dipakai untuk
+// dedupe optimistic UI vs salinan server.
+function nameColor(name) {
+  let h = 0;
+  const s = String(name || 'Anon');
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return `hsl(${h % 360} 70% 72%)`;
+}
+
+function fmtClock(ts) {
+  try {
+    return new Date(ts).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return '';
+  }
+}
+
+function isNearBottom() {
+  if (!commentListEl) return true;
+  return commentListEl.scrollTop + commentListEl.clientHeight >= commentListEl.scrollHeight - 48;
+}
+
+function scrollCommentsBottom() {
+  if (commentListEl) commentListEl.scrollTop = commentListEl.scrollHeight;
+}
+
+function appendComment(c) {
+  if (!commentListEl) return;
+  commentListEl.querySelector('.comment-empty')?.remove();
+  const row = document.createElement('div');
+  row.className = `comment${c.writerId === syncClientId ? ' mine' : ''}`;
+  const meta = document.createElement('div');
+  meta.className = 'comment-meta';
+  const nameEl = document.createElement('span');
+  nameEl.className = 'cname';
+  nameEl.textContent = c.name || 'Anon';
+  nameEl.style.color = nameColor(c.name);
+  const timeEl = document.createElement('span');
+  timeEl.className = 'ctime';
+  timeEl.textContent = fmtClock(c.ts);
+  meta.append(nameEl, timeEl);
+  const body = document.createElement('div');
+  body.className = 'ctext';
+  body.textContent = c.text;
+  row.append(meta, body);
+  commentListEl.appendChild(row);
+  commentTotal += 1;
+  if (commentCountEl) commentCountEl.textContent = commentTotal ? `· ${commentTotal}` : '';
+}
+
+// Notif pop-up komentar baru dari orang lain. Klik toast -> lompat ke
+// komentar terbaru. Backlog pertama (sebelum commentsReady) tidak di-toast.
+function showToast(c) {
+  if (!toastWrapEl) return;
+  while (toastWrapEl.children.length >= 3) toastWrapEl.firstElementChild?.remove();
+  const toast = document.createElement('div');
+  toast.className = 'toast';
+  toast.setAttribute('role', 'button');
+  const nameEl = document.createElement('div');
+  nameEl.className = 'tname';
+  nameEl.textContent = `💬 ${c.name || 'Anon'}`;
+  const textEl = document.createElement('div');
+  textEl.className = 'ttext';
+  textEl.textContent = c.text;
+  toast.append(nameEl, textEl);
+  toast.addEventListener('click', () => {
+    scrollCommentsBottom();
+    toast.remove();
+    commentInputEl?.focus();
+  });
+  toastWrapEl.appendChild(toast);
+  setTimeout(() => {
+    toast.classList.add('leaving');
+    setTimeout(() => toast.remove(), 320);
+  }, 4200);
+}
+
+async function sendComment(rawText) {
+  const text = String(rawText ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
+  if (!text) return;
+  const targets = rooms.length ? rooms : (room ? [room] : []);
+  if (!targets.length) return;
+  const cid = globalThis.crypto?.randomUUID
+    ? crypto.randomUUID()
+    : `c${Date.now()}${Math.random().toString(36).slice(2, 10)}`;
+  seenCommentIds.add(cid);
+  const wasNear = isNearBottom();
+  appendComment({ id: cid, name: myName, text, writerId: syncClientId, ts: Date.now() });
+  if (wasNear) scrollCommentsBottom();
+  await Promise.allSettled(targets.map((r) =>
+    fetch(`${apiBase()}/nobar`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'comment', room: r, name: myName, text, cid, writerId: syncClientId }),
+    }).catch(() => {}),
+  ));
+}
+
+async function pollComments() {
+  const targetRoom = bestRoom || rooms[0] || room;
+  if (!targetRoom) return;
+  const after = commentSeqByRoom.get(targetRoom) ?? 0;
+  try {
+    const res = await fetch(`${apiBase()}/nobar?room=${encodeURIComponent(targetRoom)}&comments=1&after=${after}`, { cache: 'no-store' });
+    if (!res.ok) return;
+    const data = await res.json();
+    const list = Array.isArray(data.comments) ? data.comments : [];
+    if (!list.length) return;
+    const wasNear = isNearBottom();
+    for (const c of list) {
+      commentSeqByRoom.set(targetRoom, Math.max(commentSeqByRoom.get(targetRoom) ?? 0, Number(c.seq) || 0));
+      if (seenCommentIds.has(c.id)) continue;
+      seenCommentIds.add(c.id);
+      appendComment(c);
+      if (commentsReady && c.writerId !== syncClientId) showToast(c);
+    }
+    commentsReady = true;
+    if (wasNear) scrollCommentsBottom();
+  } catch { /* abaikan gagal poll komentar */ }
 }
 
 function startSync() {
@@ -851,6 +1079,8 @@ function startSync() {
   if (!rooms.length) return;
   poll();
   setInterval(poll, 1500);
+  pollComments();
+  setInterval(pollComments, 2500);
   // Posting posisi berkala HANYA oleh leader sinkron (writer state
   // terakhir), atau takeover oleh client yang sedang memutar bila
   // leader hilang (anchor basi >20 detik). Client lain tidak memposting
@@ -972,6 +1202,22 @@ enableBtn.addEventListener('click', async () => {
 
 document.getElementById('urlBtn').addEventListener('click', () => loadVideo(urlEl.value.trim()));
 
+commentSendBtn?.addEventListener('click', () => {
+  sendComment(commentInputEl.value);
+  commentInputEl.value = '';
+  commentInputEl.focus();
+});
+commentInputEl?.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  e.preventDefault();
+  sendComment(commentInputEl.value);
+  commentInputEl.value = '';
+});
+document.getElementById('quickRow')?.addEventListener('click', (e) => {
+  const btn = e.target.closest?.('button[data-emoji]');
+  if (btn) sendComment(btn.dataset.emoji);
+});
+
 function renderParticipants(list) {
   if (!Array.isArray(list) || !list.length) { participantsEl.textContent = ''; return; }
   participantsEl.textContent = list.map((p) => p.global_name || p.username).join(', ');
@@ -997,6 +1243,7 @@ async function initDiscord() {
   //  activity bisa jalan tanpa secret sama sekali. Roster peserta tetap
   //  tersedia dari SDK tanpa login.)
   const me = sdk.user;
+  if (me) myName = (me.global_name || me.username || 'Anon').slice(0, 40);
   setStatus(me ? `Masuk sebagai ${me.global_name || me.username}` : 'Terhubung');
 
   try {
