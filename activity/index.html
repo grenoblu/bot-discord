@@ -393,8 +393,7 @@
       <div class="comments-head"><span>💬 Komentar</span><span id="commentCount" class="comment-count"></span></div>
       <div class="me-row" id="meRow">
         <span>Komentar sebagai:</span>
-        <span id="meName" class="me-name" hidden></span>
-        <input id="meNameInput" type="text" maxlength="40" placeholder="Nama kamu…" autocomplete="off" />
+        <span id="meName" class="me-name">Kamu</span>
       </div>
       <div id="commentList" class="comment-list">
         <div class="comment-empty">Belum ada komentar. Jadi yang pertama!</div>
@@ -471,17 +470,16 @@ const toastWrapEl = document.getElementById('toastWrap');
 const landscapeBtn = document.getElementById('landscapeBtn');
 const meNameInputEl = document.getElementById('meNameInput');
 const meNameEl = document.getElementById('meName');
-let myName = 'Anon';
+let myName = 'Kamu';
 let myUserId = null;
 let myAvatarHash = null;
 let lastParticipants = [];
-// Nama ketikan manual tersimpan dipakai lagi sesi berikutnya.
+let lastParticipantsError = '';
+// Nama dari sesi sebelumnya (ketikan lama) dipakai untuk mencocokkan
+// diri di roster peserta asli.
 try {
   const savedName = localStorage.getItem('nobarMeName');
-  if (savedName) {
-    myName = savedName.slice(0, 40);
-    if (meNameInputEl) meNameInputEl.value = myName;
-  }
+  if (savedName) myName = savedName.slice(0, 40);
 } catch { /* storage tidak tersedia */ }
 let bestRoom = null;
 const commentSeqByRoom = new Map();
@@ -1329,40 +1327,54 @@ function renderParticipants(list) {
   if (!Array.isArray(list) || !list.length) { participantsEl.textContent = ''; return; }
   lastParticipants = list;
   participantsEl.textContent = list.map((p) => p.global_name || p.username).join(', ');
-  // Satu-satunya peserta di instance ini pasti diri sendiri: langsung
-  // pakai nama + foto profilnya, tanpa memilih apa pun.
-  if (!myUserId && list.length === 1) applyMyIdentity(list[0]);
+  if (myUserId) return;
+  // Resolusi otomatis tanpa memilih apa pun:
+  // 1) id tersimpan dari sesi sebelumnya ada di roster,
+  // 2) satu-satunya peserta = diri sendiri,
+  // 3) nama tersimpan cocok dengan nama peserta di roster.
+  try {
+    const savedId = localStorage.getItem('nobarMeId');
+    const bySavedId = savedId && list.find((p) => String(p.id) === savedId);
+    if (bySavedId) return applyMyIdentity(bySavedId);
+  } catch { /* abaikan */ }
+  if (list.length === 1) return applyMyIdentity(list[0]);
+  try {
+    const savedName = localStorage.getItem('nobarMeName');
+    if (savedName) {
+      const byName = list.find((p) => (p.global_name || p.username) === savedName);
+      if (byName) return applyMyIdentity(byName);
+    }
+  } catch { /* abaikan */ }
 }
 
 function applyMyIdentity(person) {
   if (!person) return;
-  myName = (person.global_name || person.username || 'Anon').slice(0, 40);
+  myName = (person.global_name || person.username || 'Kamu').slice(0, 40);
   myUserId = person.id ? String(person.id) : myUserId;
   myAvatarHash = typeof person.avatar === 'string' && person.avatar ? person.avatar : myAvatarHash;
   if (meNameEl) { meNameEl.hidden = false; meNameEl.textContent = myName; }
-  if (meNameInputEl) { meNameInputEl.hidden = true; meNameInputEl.value = myName; }
-  try { if (myUserId) localStorage.setItem('nobarMeId', myUserId); } catch {}
+  try {
+    if (myUserId) localStorage.setItem('nobarMeId', myUserId);
+    localStorage.setItem('nobarMeName', myName);
+  } catch {}
 }
-
-// Ketikan manual (fallback bila SDK tidak memberi identitas apa pun):
-// dipakai langsung dan diingat untuk sesi berikutnya.
-meNameInputEl?.addEventListener('input', () => {
-  const v = meNameInputEl.value.replace(/\s+/g, ' ').trim().slice(0, 40);
-  myName = v || 'Anon';
-  try { localStorage.setItem('nobarMeName', myName); } catch {}
-});
 
 // Roster peserta bisa kosong sesaat di awal — ambil ulang berkala
 // (juga saat update event masuk) supaya nama bisa muncul otomatis.
 async function refreshParticipants() {
   const sdk = sdkInstance;
   if (!sdk?.commands) return;
+  // sdk.user bisa terisi belakangan setelah READY: cek tiap refresh.
+  if (!myUserId && sdk.user) applyMyIdentity(sdk.user);
   try {
     const getParts = sdk.commands.getInstanceConnectedParticipants || sdk.commands.getActivityInstanceConnectedParticipants;
     if (!getParts) return;
     const { participants } = await getParts.call(sdk.commands);
+    lastParticipantsError = '';
     renderParticipants(participants);
-  } catch { /* roster opsional */ }
+  } catch (error) {
+    lastParticipantsError = String(error?.message || error).slice(0, 60);
+  }
 }
 
 // Upaya login Discord asli (OAuth identify) lewat token exchange server
@@ -1437,8 +1449,11 @@ async function initDiscord() {
   // (Token exchange OAuth butuh client secret — sengaja dihindari supaya
   //  activity bisa jalan tanpa secret sama sekali. Roster peserta tetap
   //  tersedia dari SDK tanpa login.)
-  const me = (await tryAuthenticate(sdk)) ?? sdk.user;
+  const me = sdk.user;
   if (me) applyMyIdentity(me);
+  // OAuth asli berjalan di latar: bila berhasil, identitas terverifikasi
+  // langsung menimpa nama sementara tanpa memblokir pemuatan halaman.
+  tryAuthenticate(sdk).then((user) => { if (user) applyMyIdentity(user); }).catch(() => {});
   setStatus(me ? `Masuk sebagai ${me.global_name || me.username}` : 'Terhubung');
 
   try {
@@ -1458,7 +1473,7 @@ function playerDebugLine() {
   try {
     const v = video;
     const buf = v.buffered.length ? `${Math.round(v.buffered.start(0))}-${Math.round(v.buffered.end(v.buffered.length - 1))}` : '-';
-    return ` ply:${v.paused ? 'pause' : 'play'} rs:${v.readyState} t:${Math.round(v.currentTime)} buf:${buf} hls:${hlsPlayer ? 'on' : 'off'} parts:${lastParticipants.length}${hlsErrorCount ? ` err${hlsErrorCount}:${lastHlsError}` : ''}`;
+    return ` ply:${v.paused ? 'pause' : 'play'} rs:${v.readyState} t:${Math.round(v.currentTime)} buf:${buf} hls:${hlsPlayer ? 'on' : 'off'} parts:${lastParticipants.length}${lastParticipantsError ? ` perr:${lastParticipantsError}` : ''}${hlsErrorCount ? ` err${hlsErrorCount}:${lastHlsError}` : ''}`;
   } catch {
     return '';
   }
