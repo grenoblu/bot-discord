@@ -282,26 +282,32 @@
 </main>
 
 <script type="module">
-// SDK dimuat DINAMIS dan optional: kalau CDN gagal (jaringan Android kadang
-// memblokir jsdelivr), polling state tetap jalan memakai room dari URL launch.
+// SDK dan hls.js dimuat dari SALINAN LOKAL (activity/vendor/): CDN
+// (jsdelivr) bisa diblokir jaringan/DNS perangkat peserta — sudah
+// terjadi di Android — dan kalau hls.js gagal dimuat, playlist HLS
+// tidak bisa diputar sama sekali di client itu. Kalau salinan lokal
+// gagal (mis. cache Activity basi), coba CDN sebagai cadangan.
 let DiscordSDK = null;
 let Events = null;
-try {
-  ({ DiscordSDK, Events } = await import('https://cdn.jsdelivr.net/npm/@discord/embedded-app-sdk@1/+esm'));
-} catch (err) {
-  console.warn('SDK Discord gagal dimuat:', err);
+for (const sdkUrl of ['./vendor/discord-sdk.mjs', 'https://cdn.jsdelivr.net/npm/@discord/embedded-app-sdk@1/+esm']) {
+  try {
+    ({ DiscordSDK, Events } = await import(sdkUrl));
+    break;
+  } catch { /* coba sumber berikutnya */ }
 }
+if (!DiscordSDK) console.warn('SDK Discord gagal dimuat (lokal + CDN)');
 
-// hls.js juga DINAMIS dari CDN yang sama: browser Chromium (termasuk
-// frame Discord) tidak punya HLS native, jadi playlist /stream
-// (proxy_hls) hanya bisa diputar lewat library ini. Safari yang punya
-// HLS native tetap jalan tanpa library (cek canPlayType di attach).
+// hls.js: browser Chromium (termasuk frame Discord) tidak punya HLS
+// native, jadi playlist /stream (proxy_hls) hanya bisa diputar lewat
+// library ini. Safari yang punya HLS native tetap jalan tanpa library.
 let HlsLib = null;
-try {
-  ({ default: HlsLib } = await import('https://cdn.jsdelivr.net/npm/hls.js@1/+esm'));
-} catch (err) {
-  console.warn('hls.js gagal dimuat:', err);
+for (const hlsUrl of ['./vendor/hls.mjs', 'https://cdn.jsdelivr.net/npm/hls.js@1/+esm']) {
+  try {
+    ({ default: HlsLib } = await import(hlsUrl));
+    break;
+  } catch { /* coba sumber berikutnya */ }
 }
+if (!HlsLib) console.warn('hls.js gagal dimuat (lokal + CDN)');
 
 const FALLBACK_CLIENT_ID = '1581287981375815743';
 const clientId = location.hostname.endsWith('.discordsays.com')
@@ -429,11 +435,19 @@ closeActivityBtn?.addEventListener('click', onCloseActivityButton);
 function attachSource(url) {
   destroyHls();
   if (isHlsUrl(url) && HlsLib && HlsLib.isSupported()) {
-    const hls = new HlsLib({ maxBufferLength: 30 });
+    // Buffer lebih panjang + mulai 60 detik sebelum posisi target:
+    // peserta yang bergabung di tengah film tidak perlu mengunduh
+    // segmen dari awal untuk bisa mulai memutar.
+    const hls = new HlsLib({ maxBufferLength: 60, maxMaxBufferLength: 120, backBufferLength: 30 });
     hlsPlayer = hls;
     hls.on(HlsLib.Events.ERROR, (_event, data) => {
       if (!data?.fatal || hlsPlayer !== hls) return;
       console.warn('hls.js error fatal:', data.type, data.details);
+      // Gagal network/media biasanya sementara (segmen lambat): biarkan
+      // hls.js mencoba ulang sendiri dulu sebelum menyerah.
+      if (data.type === HlsLib.ErrorTypes.NETWORK_ERROR && !fallbackTried && hls.startLoad) {
+        try { hls.startLoad(); return; } catch {}
+      }
       if (tryFallback()) return;
       setSync('Playlist HLS gagal dimuat — klik Muat ulang untuk mencoba lagi', 'paused');
       enableBtn.textContent = 'Muat ulang';
@@ -454,8 +468,11 @@ function tryFallback() {
   const wasPlaying = !video.paused && !video.ended;
   const pos = video.currentTime || 0;
   setSync('Playlist utama gagal — mencoba jalur cadangan…', 'paused');
-  attachSource(currentFallbackUrl);
-  video.load();
+  const nativeVideo = attachSource(currentFallbackUrl);
+  // video.load() hanya untuk sumber native: pada jalur hls.js,
+  // load() akan mengosongkan MediaSource yang baru ditempel dan
+  // membuat player diam-diam rusak.
+  if (!nativeVideo) video.load();
   video.addEventListener('loadedmetadata', function onMeta() {
     video.removeEventListener('loadedmetadata', onMeta);
     try { if (pos) video.currentTime = pos; } catch {}
@@ -627,11 +644,15 @@ function applyState(state) {
     fallbackTried = false;
     resetPlayerSize();
     suppressPostBriefly();
-    attachSource(state.videoUrl);
-    video.load();
+    const nativeVideo = attachSource(state.videoUrl);
+    // load() hanya boleh untuk sumber native; jalur hls.js harus mencoba
+    // seek sekitar 60 detik sebelum posisi harapan supaya peserta yang
+    // baru masuk tidak hang menunggu buffer sampai posisi itu.
+    if (nativeVideo) video.load();
     video.addEventListener('loadedmetadata', function onMeta() {
       video.removeEventListener('loadedmetadata', onMeta);
-      try { video.currentTime = expected || 0; } catch {}
+      const target = Math.max(0, expected - (isHlsUrl(state.videoUrl) ? 60 : 0));
+      try { video.currentTime = target; } catch {}
       if (state.playing) tryPlay();
     });
     return;
@@ -713,8 +734,8 @@ function loadVideo(url, autoplay = true, fallbackUrl = '') {
   localOverrideUntil = Date.now() + 8000;
   resetPlayerSize();
   suppressPostBriefly();
-  attachSource(url);
-  video.load();
+  const nativeVideo = attachSource(url);
+  if (nativeVideo) video.load();
   // Segera kabari room (posisi 0, paused) supaya video lama cepat tertimpa
   // di backend, bukan menunggu event metadata.
   postState(true, true);
@@ -766,13 +787,14 @@ video.addEventListener('error', () => {
   enableBtn.hidden = false;
 });
 enableBtn.addEventListener('click', async () => {
-  if ((video.error || hlsPlayer) && currentUrl) {
+  const sourceFailed = Boolean(video.error) || (hlsPlayer && enableBtn.textContent === 'Muat ulang');
+  if (sourceFailed && currentUrl) {
     // Sumber gagal dimuat: pasang ulang sumbernya, lalu putar
     enableBtn.hidden = true;
     srcRetries = 0;
     fallbackTried = false;
-    attachSource(currentUrl);
-    video.load();
+    const nativeVideo = attachSource(currentUrl);
+    if (nativeVideo) video.load();
     video.addEventListener('loadedmetadata', async function onMeta() {
       video.removeEventListener('loadedmetadata', onMeta);
       await tryPlay();

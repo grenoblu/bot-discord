@@ -1,6 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "rewrites": [{ "source": "/", "destination": "/activity/index.html" }],
+  "rewrites": [
+    { "source": "/", "destination": "/activity/index.html" },
+    { "source": "/vendor/:file", "destination": "/activity/vendor/:file" }
+  ],
   "functions": {
     "api/discord.js": {
       "maxDuration": 10
