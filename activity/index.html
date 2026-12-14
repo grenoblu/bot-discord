@@ -534,16 +534,23 @@ function attachSource(url, startAt = 0) {
       enableBtn.hidden = false;
     });
     hls.on(HlsLib.Events.MANIFEST_PARSED, () => { manifestFailed = false; });
-    // Manifest gagal sekali saja sering bersifat sementara (jaringan lambat,
-    // DNS berkala): tunggu 2 detik lalu minta hls.js memuat ulang manifest
-    // yang sama (startLoad) sebelum menyerah ke fallback /play.
+    // Manifest gagal sering bersifat sementara (jaringan lambat, DNS
+    // berkala): tunggu 2 detik lalu minta hls.js memuat ulang manifest
+    // yang sama (startLoad). Gagal kedua kalinya -> serahkan ke fallback
+    // /play (flag tetap true sampai MANIFEST_PARSED meresetnya).
     hls.on(HlsLib.Events.ERROR, (_event, data) => {
-      if (data?.details !== 'manifestLoadError' || manifestFailed) return;
+      if (data?.details !== 'manifestLoadError') return;
+      if (manifestFailed) {
+        if (tryFallback()) return;
+        setSync('Playlist gagal dimuat — klik Muat ulang untuk mencoba lagi', 'paused');
+        enableBtn.textContent = 'Muat ulang';
+        enableBtn.hidden = false;
+        return;
+      }
       manifestFailed = true;
       setSync('Playlist lambat dijawab server — mencoba ulang…', 'paused');
       setTimeout(() => {
         if (hlsPlayer === hls && currentUrl === url) {
-          manifestFailed = false;
           try { hls.startLoad(); } catch {}
         }
       }, 2000);

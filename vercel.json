@@ -13,6 +13,12 @@
     },
     "api/nobar.js": {
       "maxDuration": 10
+    },
+    "api/lk21/hls.js": {
+      "maxDuration": 60
+    },
+    "api/lk21/play.js": {
+      "maxDuration": 60
     }
   }
 }

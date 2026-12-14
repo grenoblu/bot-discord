@@ -76,6 +76,16 @@ export function lk21Base() {
   return process.env.LK21_API_BASE?.replace(/\/+$/, '') || DEFAULT_BASE;
 }
 
+// Origin domain kita sendiri (Vercel) tempat proxy /api/lk21/hls + /play
+// tinggal. Playlist/segmen yang di-seed ke player memakai origin ini,
+// BUKAN origin upstream: sebagian perangkat peserta tidak bisa menjangkau
+// host upstream sama sekali dari jaringannya (terlihat sebagai
+// manifestLoadError), sedangkan domain ini terbukti bisa (state room jalan).
+const DEFAULT_ACTIVITY_ORIGIN = 'https://bot-discord-rosy-zeta.vercel.app';
+export function activityOrigin() {
+  return process.env.ACTIVITY_API_URL?.replace(/\/+$/, '') || DEFAULT_ACTIVITY_ORIGIN;
+}
+
 export class Lk21Error extends Error {
   constructor(message, { code = 'API', status = null, apiMessage = null } = {}) {
     super(message);
@@ -224,13 +234,16 @@ export function normalizeStreamResult(raw) {
 }
 
 // URL playlist absolut yang benar-benar dimuat player:
-// proxy_hls (relative diselesaikan terhadap origin LK21_API_BASE),
-// jatuh ke `hls` direct hanya bila proxy_hls tidak ada.
+// proxy_hls dari upstream, tapi ORIGIN-nya diganti ke domain kita sendiri
+// (proxy /api/lk21/hls di api/lk21/hls.js meneruskan apa adanya) — lihat
+// activityOrigin(). Path + query (u/s) dipertahankan persis. `hls` direct
+// hanya dipakai bila proxy_hls tidak ada.
 export function absoluteProxyHls(stream, base = lk21Base()) {
   if (!stream) return null;
   if (stream.proxyHls) {
     try {
-      return new URL(stream.proxyHls, `${base.replace(/\/+$/, '')}/`).href;
+      const resolved = new URL(stream.proxyHls, `${base.replace(/\/+$/, '')}/`);
+      return `${activityOrigin()}${resolved.pathname}${resolved.search}`;
     } catch {
       return null;
     }
@@ -253,11 +266,12 @@ export function validateStreamTarget({ url, server } = {}) {
   return { url: target, server: chosen };
 }
 
-// URL /play absolut (fallback player). Murni builder — tidak memanggil
-// API; pemuatan playlist-nya terjadi di player Activity.
+// URL /play (fallback player) lewat proxy domain kita sendiri
+// (api/lk21/play.js) — alasan sama seperti absoluteProxyHls. Murni
+// builder — tidak memanggil API; pemuatan playlist terjadi di player.
 export function buildPlayUrl({ url, server } = {}) {
   const target = validateStreamTarget({ url, server });
-  return `${lk21Base()}/play?url=${encodeURIComponent(target.url)}`
+  return `${activityOrigin()}/api/lk21/play?url=${encodeURIComponent(target.url)}`
     + (target.server ? `&server=${encodeURIComponent(target.server)}` : '');
 }
 

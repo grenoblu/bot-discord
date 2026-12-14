@@ -229,9 +229,9 @@ test('alur movie: /stream hanya setelah pilih server + Mulai Nobar, sekali saja'
   // Seed ke room sesi ini saja: proxy_hls absolut + fallback /play.
   const seed = activityPosts.find((p) => p.videoUrl);
   assert.ok(seed, 'state Activity ter-seed');
-  assert.ok(seed.videoUrl.startsWith('https://restapi-base.vercel.app/api/lk21/hls?u='));
+  assert.ok(seed.videoUrl.startsWith('https://activity.test/api/lk21/hls?u='));
   assert.ok(seed.videoUrl.includes('&s=sigp2p'));
-  assert.ok(seed.fallbackUrl.startsWith('https://restapi-base.vercel.app/api/lk21/play?url='));
+  assert.ok(seed.fallbackUrl.startsWith('https://activity.test/api/lk21/play?url='));
   assert.ok(seed.fallbackUrl.includes('&server=p2p'));
   assert.deepEqual(new Set(activityPosts.map((p) => p.room)), new Set(['v1', 't1', 'inst-v1', 'guild:g1']));
 

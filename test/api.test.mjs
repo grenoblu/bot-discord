@@ -302,10 +302,11 @@ test('getStream: URL+server pilihan dikirim apa adanya, hasil dinormalisasi', as
   assert.equal(out.hls, 'https://stream.playcdn.de/playlist/hash/1/0.m3u8?x=1');
   assert.ok(out.proxyHls.startsWith('/api/lk21/hls?u='));
   assert.ok(calls[0].url.includes('/stream?url=https%3A%2F%2Flk21.de%2Ffilm-uji-2026&server=p2p'));
-  // proxy_hls relatif diselesaikan terhadap origin API.
+  // proxy_hls diselesaikan terhadap origin API, lalu origin-nya diganti
+  // ke domain kita sendiri (proxy /api/lk21/hls) — lihat activityOrigin().
   assert.equal(
     absoluteProxyHls(out),
-    'https://restapi-base.vercel.app/api/lk21/hls?u=https%3A%2F%2Fstream.playcdn.de%2Fplaylist%2Fhash%2F1%2F0.m3u8%3Fx%3D1&s=sig123',
+    'https://bot-discord-rosy-zeta.vercel.app/api/lk21/hls?u=https%3A%2F%2Fstream.playcdn.de%2Fplaylist%2Fhash%2F1%2F0.m3u8%3Fx%3D1&s=sig123',
   );
 });
 
@@ -355,11 +356,11 @@ test('getStream: target tidak valid ditolak tanpa request; buildPlayUrl meng-enc
   // lalu di-encode sebagai nilai parameter.
   assert.equal(
     buildPlayUrl({ url: 'https://lk21.de/film a-2026', server: 'p2p' }),
-    'https://restapi-base.vercel.app/api/lk21/play?url=https%3A%2F%2Flk21.de%2Ffilm%2520a-2026&server=p2p',
+    'https://bot-discord-rosy-zeta.vercel.app/api/lk21/play?url=https%3A%2F%2Flk21.de%2Ffilm%2520a-2026&server=p2p',
   );
   assert.equal(
     buildPlayUrl({ url: 'https://lk21.de/film-2026' }),
-    'https://restapi-base.vercel.app/api/lk21/play?url=https%3A%2F%2Flk21.de%2Ffilm-2026',
+    'https://bot-discord-rosy-zeta.vercel.app/api/lk21/play?url=https%3A%2F%2Flk21.de%2Ffilm-2026',
   );
 });
 
@@ -373,7 +374,7 @@ test('normalizeStreamResult/absoluteProxyHls: bentuk tepi', () => {
     hls: 'https://stream.example/x.m3u8',
     proxy_hls: 'https://restapi-base.vercel.app/api/lk21/hls?u=x&s=y',
   });
-  assert.equal(absoluteProxyHls(absoluteProxy), 'https://restapi-base.vercel.app/api/lk21/hls?u=x&s=y');
+  assert.equal(absoluteProxyHls(absoluteProxy), 'https://bot-discord-rosy-zeta.vercel.app/api/lk21/hls?u=x&s=y');
   assert.equal(absoluteProxyHls(null), null);
 });
 
