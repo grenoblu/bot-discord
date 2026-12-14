@@ -1452,7 +1452,7 @@ async function tryAuthenticate(sdk) {
       new Promise((resolve) => setTimeout(() => resolve(null), 120000)),
     ]);
   } catch (error) {
-    setAuthDiag(`fail:${String(error?.message || error).slice(0, 50)}`);
+    setAuthDiag(`fail:${String(error?.message || error).slice(0, 170)}`);
     return null;
   } finally {
     authInFlight = false;
