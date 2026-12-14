@@ -1,7 +1,6 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from 'discord.js';
 import os from 'node:os';
 
-const VERSION = '1.0.0';
 const MENU1_IMAGE = 'https://i.pinimg.com/736x/ef/08/49/ef08491c6b1baccac481ff470cc987a8.jpg';
 const MENU1_THUMBNAIL = 'https://i.pinimg.com/736x/77/ac/c2/77acc210d0cad894656d4d6467adace9.jpg';
 const LIST_MENU_IMAGE = 'https://i.pinimg.com/736x/30/b0/01/30b001f5ef924faaefb81f33d03a3364.jpg';
@@ -47,8 +46,7 @@ function footerYear() {
 export async function buildMainMenu(client, username) {
   const pluginCount = client.commands?.size ?? 0;
   const description = [
-    'Cx Corps',
-    `v${VERSION} · ${pluginCount} plugins`,
+    '*Cx Corps*',
     `Halo ${username}`,
     'Aku Adalah Cx Corps',
     '',
@@ -59,8 +57,6 @@ export async function buildMainMenu(client, username) {
     `*▧ Memory Usage :* ${memoryUsagePercent()}%`,
     `*▧ NodeJS Version :* ${process.version}`,
     `*▧ Plugin :* ${pluginCount}`,
-    '',
-    `Cx Corps — ${footerYear()}`,
   ].join('\n');
 
   return new EmbedBuilder()
@@ -112,17 +108,22 @@ export const buildBackRow = async (client) => {
   return [backRow(), ownerButtonRow(dev.id)];
 };
 
-const GROUPS = [
+export const GROUPS = [
   { title: 'Musik', names: ['play', 'skip', 'stop'] },
   { title: 'Nobar', names: ['nobar', 'nobarlatest', 'nobarsearch', 'nobarlist', 'nobarinfo', 'nobarstop'] },
   { title: 'Info', names: ['ping', 'help', 'serverinfo', 'userinfo'] },
   { title: 'Media', names: ['rule34'] },
 ];
 
+export function findGroupByName(name) {
+  const needle = String(name ?? '').trim().toLowerCase().replace(/^menu\s*/, '');
+  return GROUPS.findIndex((g) => g.title.toLowerCase() === needle);
+}
+
 export function buildListEmbed() {
   const lines = ['*⌜ List Menu ⌟*', ''];
   for (const group of GROUPS) lines.push(`• Menu ${group.title}`);
-  lines.push('', `Cx Corps — ${footerYear()}`);
+  lines.push('', `*Example :* /help ${GROUPS[0].title.toLowerCase()}`, `Cx Corps — ${footerYear()}`);
   return new EmbedBuilder()
     .setColor(0x5865f2)
     .setDescription(lines.join('\n'))
@@ -154,6 +155,7 @@ export function buildCategoryEmbed(client, index) {
   lines.push('', `Cx Corps — ${footerYear()}`);
   return new EmbedBuilder()
     .setColor(0x5865f2)
+    .setTitle(`Menu ${group.title}`)
     .setDescription(lines.join('\n'))
     .setImage(MENU1_IMAGE)
     .setThumbnail(LIST_MENU_IMAGE);
