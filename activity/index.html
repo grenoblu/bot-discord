@@ -522,6 +522,8 @@ const commentSeqByRoom = new Map();
 const seenCommentIds = new Set();
 let commentsReady = false;
 let commentTotal = 0;
+let commentHistory = [];
+let commentSaveTimer = 0;
 
 const urlParams = new URLSearchParams(location.search);
 let room = urlParams.get('room');
@@ -1116,6 +1118,40 @@ function scrollCommentsBottom() {
   if (commentListEl) commentListEl.scrollTop = commentListEl.scrollHeight;
 }
 
+function commentStorageKey() {
+  const base = room || rooms[0] || 'default';
+  return `nobarComments:${base}`;
+}
+
+function persistComments() {
+  try {
+    localStorage.setItem(commentStorageKey(), JSON.stringify(commentHistory.slice(-100)));
+  } catch { /* storage tidak tersedia */ }
+}
+
+function schedulePersistComments() {
+  clearTimeout(commentSaveTimer);
+  commentSaveTimer = setTimeout(persistComments, 400);
+}
+
+// Pulihkan komentar sesi ini dari storage lokal (frame dibuka ulang
+// tidak lagi mulai dari kosong); poll server tetap menggabungkan yang baru.
+function restoreComments() {
+  let saved = [];
+  try {
+    const raw = localStorage.getItem(commentStorageKey());
+    if (raw) saved = JSON.parse(raw);
+  } catch { /* abaikan */ }
+  if (!Array.isArray(saved) || !saved.length) return;
+  for (const c of saved) {
+    if (!c?.id || seenCommentIds.has(c.id)) continue;
+    seenCommentIds.add(c.id);
+    appendComment(c);
+  }
+  if (commentHistory.length) commentsReady = true;
+  scrollCommentsBottom();
+}
+
 function appendComment(c) {
   if (!commentListEl) return;
   commentListEl.querySelector('.comment-empty')?.remove();
@@ -1163,6 +1199,12 @@ function appendComment(c) {
   commentListEl.appendChild(row);
   commentTotal += 1;
   if (commentCountEl) commentCountEl.textContent = commentTotal ? `· ${commentTotal}` : '';
+  commentHistory.push({
+    id: c.id, name: c.name, text: c.text, writerId: c.writerId ?? null,
+    authorId: c.authorId ?? null, avatarHash: c.avatarHash ?? null, ts: c.ts ?? Date.now(),
+  });
+  if (commentHistory.length > 100) commentHistory.splice(0, commentHistory.length - 100);
+  schedulePersistComments();
 }
 
 // Notif pop-up komentar baru dari orang lain. Klik toast -> lompat ke
@@ -1261,6 +1303,7 @@ async function pollComments() {
 function startSync() {
   if (!rooms.length && room) rooms = [room];
   if (!rooms.length) return;
+  restoreComments();
   poll();
   setInterval(poll, 1500);
   pollComments();
