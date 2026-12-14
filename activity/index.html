@@ -498,10 +498,12 @@ function attachSource(url, startAt = 0) {
       ...(start > 0 ? { startPosition: start } : {}),
     });
     hlsPlayer = hls;
-    // Rate-limit recovery media (pola sampel dokumen hls.js): recoverMediaError
-    // berulang terlalu cepat justru bisa membuat loop loading.
+    // Status manifest + rate-limit recovery media (pola sampel dokumen
+    // hls.js): recoverMediaError berulang terlalu cepat justru bisa
+    // membuat loop loading.
     let lastMediaRecoveryAt = 0;
     let networkRecoveryCount = 0;
+    let manifestFailed = false;
     hls.on(HlsLib.Events.ERROR, (_event, data) => {
       // Catat SEMUA error (fatal maupun tidak) untuk Diagnosis di layar:
       // buffer stall yang berulang terlihat sebagai err bertambah terus.
@@ -509,6 +511,9 @@ function attachSource(url, startAt = 0) {
       lastHlsError = `${data?.type ?? '?'}/${data?.details ?? '?'}${data?.response?.code ? `:${data.response.code}` : ''}`;
       if (!data?.fatal || hlsPlayer !== hls) return;
       console.warn('hls.js error fatal:', data.type, data.details);
+      // Manifest gagal: ditangani handler retry manifest di bawah
+      // (loadSource ulang), bukan startLoad.
+      if (data.details === 'manifestLoadError') return;
       // Recovery sesuai dokumen hls.js (Fatal Error Recovery):
       // network -> startLoad ulang (maks 2x), media -> recoverMediaError
       // (maks sekali per 5 detik), selain itu serahkan ke fallback.
@@ -527,6 +532,21 @@ function attachSource(url, startAt = 0) {
       setSync('Playlist HLS gagal dimuat — klik Muat ulang untuk mencoba lagi', 'paused');
       enableBtn.textContent = 'Muat ulang';
       enableBtn.hidden = false;
+    });
+    hls.on(HlsLib.Events.MANIFEST_PARSED, () => { manifestFailed = false; });
+    // Manifest gagal sekali saja sering bersifat sementara (jaringan lambat,
+    // DNS berkala): tunggu 2 detik lalu minta hls.js memuat ulang manifest
+    // yang sama (startLoad) sebelum menyerah ke fallback /play.
+    hls.on(HlsLib.Events.ERROR, (_event, data) => {
+      if (data?.details !== 'manifestLoadError' || manifestFailed) return;
+      manifestFailed = true;
+      setSync('Playlist lambat dijawab server — mencoba ulang…', 'paused');
+      setTimeout(() => {
+        if (hlsPlayer === hls && currentUrl === url) {
+          manifestFailed = false;
+          try { hls.startLoad(); } catch {}
+        }
+      }, 2000);
     });
     hls.loadSource(url);
     hls.attachMedia(video);
