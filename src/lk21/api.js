@@ -413,6 +413,24 @@ function parseSearchResult(status, data, query, { normType, normPage, normLimit 
 // API search mengenal jalur slug-probe yang hanya cocok slug persis,
 // jadi query alami yang kosong di percobaan pertama layak dicoba
 // sekali dalam bentuk slug sebelum dinyatakan tidak ada hasil.
+// URL halaman pencarian LK21 (mis. https://tv13.lk21official.cc/search?s=koe+no+katachi)
+// bukan halaman judul: kalau dianggap target detail, API mengembalikan
+// "Halaman Pencarian" tanpa server/episode. Helper ini mengenali path /search
+// (atau query ?s=) dan mengembalikan kata kuncinya, dikosongkan bila kosong.
+export function searchQueryFromUrl(rawUrl) {
+  let u;
+  try {
+    u = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+  const s = u.searchParams.get('s') ?? u.searchParams.get('q');
+  const isSearchPath = /\/search\/?$/i.test(u.pathname);
+  if (!isSearchPath && s === null) return null;
+  return (s ?? '').replace(/\+/g, ' ').trim();
+}
+
 export function slugifyQuery(q) {
   return String(q ?? '')
     .toLowerCase()

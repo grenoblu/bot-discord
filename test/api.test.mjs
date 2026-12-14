@@ -12,6 +12,7 @@ import {
   normalizeItem,
   normalizeStreamResult,
   searchLk21,
+  searchQueryFromUrl,
   slugifyQuery,
 } from '../src/lk21/api.js';
 
@@ -191,8 +192,15 @@ test('searchLk21: HTTP 400 tidak di-retry', async () => {
   assert.equal(calls.length, 1);
 });
 
-test('slugifyQuery: bentuk slug dari query alami', () => {
-  assert.equal(slugifyQuery('Spider Man!'), 'spider-man');
+test('searchQueryFromUrl: URL halaman pencarian LK21 -> kata kunci', () => {
+  assert.equal(searchQueryFromUrl('https://tv13.lk21official.cc/search?s=koe+no+katachi'), 'koe no katachi');
+  assert.equal(searchQueryFromUrl('https://lk21.de/search?q=spider%20man'), 'spider man');
+  assert.equal(searchQueryFromUrl('https://lk21.de/search'), '');
+  assert.equal(searchQueryFromUrl('https://lk21.de/film/spider-man-2002'), null);
+  assert.equal(searchQueryFromUrl('bukan url'), null);
+});
+
+test('slugifyQuery: bentuk slug dari query alami', () => {  assert.equal(slugifyQuery('Spider Man!'), 'spider-man');
   assert.equal(slugifyQuery('  The   Loki  '), 'the-loki');
   assert.equal(slugifyQuery('fast & furious'), 'fast-furious');
   assert.equal(slugifyQuery('loki'), 'loki');

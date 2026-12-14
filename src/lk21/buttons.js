@@ -32,6 +32,7 @@ import {
   normalizeTypeLatest,
   normalizeTypeSearch,
   searchLk21,
+  searchQueryFromUrl,
 } from './api.js';
 import { catalogEmbed, detailEmbed, errorEmbed, loadingEmbed, metaLine, sessionEmbed, truncate } from './embeds.js';
 import {
@@ -731,6 +732,14 @@ function parseDirectUrl(query) {
   }
 }
 
+// URL halaman pencarian LK21 (/search?s=...) diterjemahkan jadi kata
+// kunci supaya masuk jalur pencarian normal, bukan dibuka sebagai detail.
+function searchQueryOfUrl(query) {
+  const direct = parseDirectUrl(query);
+  if (!direct) return null;
+  return searchQueryFromUrl(direct);
+}
+
 // Dipakai /nobarlatest dan /nobarsearch: ambil halaman pertama, render
 // katalog. Search API bisa belasan detik, jadi wajib deferReply.
 // Khusus /nobarsearch dengan query berupa URL halaman langsung
@@ -754,7 +763,17 @@ export async function startCatalog(interaction, { mode, type, query = null, apiP
   };
 
   const directUrl = mode === 'search' ? parseDirectUrl(state.query) : null;
-  if (directUrl) {
+  // URL halaman pencarian situs (bukan halaman judul): pakai kata kuncinya.
+  const urlSearch = mode === 'search' ? searchQueryOfUrl(state.query) : null;
+  if (urlSearch !== null && directUrl) {
+    if (!urlSearch) {
+      return interaction.editReply({
+        embeds: [errorEmbed('Link pencarian itu tidak berisi kata kunci. Coba tempel kata kuncinya langsung ya.')],
+        components: [],
+      });
+    }
+    state.query = urlSearch;
+  } else if (directUrl) {
     await interaction.editReply({
       embeds: [loadingEmbed('Membuka halaman dari link…')],
     }).catch(() => {});

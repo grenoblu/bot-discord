@@ -19,6 +19,7 @@ import {
 let dir;
 let streamCalls;
 let activityPosts;
+let searchQueries;
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -27,6 +28,7 @@ function json(body, status = 200) {
 function mockFetch() {
   streamCalls = [];
   activityPosts = [];
+  searchQueries = [];
   globalThis.fetch = async (rawUrl, options = {}) => {
     const url = String(rawUrl);
     const parsed = new URL(url);
@@ -63,6 +65,21 @@ function mockFetch() {
             poster: null, rating: '7.5', year: '2026', episodes: null, season: null,
             duration: '01:40', quality: 'HD',
           }],
+        },
+      });
+    }
+
+    if (parsed.pathname.endsWith('/search')) {
+      const q = parsed.searchParams.get('q') ?? '';
+      searchQueries.push(q);
+      const found = /koe no katachi/i.test(q) || /koe-no-katachi/i.test(q);
+      return json({
+        status: true,
+        result: {
+          type: 'all', page: 1, total: found ? 1 : 0,
+          results: found
+            ? [{ title: 'Koe no Katachi', url: 'https://lk21.de/koe-no-katachi-2016', poster: null, rating: '8.2', year: '2016' }]
+            : [],
         },
       });
     }
@@ -293,4 +310,26 @@ test('alur series: episode -> server -> stream; cast 502 lalu retry p2p pada ses
   assert.ok(seed?.videoUrl.includes('&s=sigeps'));
   assert.equal(listSessions('g1').length, 1, 'retry tidak membuat sesi baru');
   assert.equal(getSessionById(sessions[0].id).server, 'p2p');
+});
+
+test('nobarsearch URL /search?s=... memakai kata kuncinya, bukan dibuka sebagai detail', async () => {
+  const catalog = makeInteraction();
+  await startCatalog(catalog.interaction, {
+    mode: 'search',
+    type: 'all',
+    query: 'https://tv13.lk21official.cc/search?s=koe+no+katachi',
+  });
+  assert.ok(searchQueries.length >= 1, 'API /search dipanggil');
+  assert.ok(searchQueries.some((q) => /koe no katachi/i.test(q)), `query bersih terkirim: ${searchQueries.join(', ')}`);
+  const payload = lastPayload(catalog.calls);
+  const jsoned = JSON.stringify(payload.embeds?.map((e) => e.toJSON ? e.toJSON() : e) ?? []);
+  assert.ok(jsoned.includes('Koe no Katachi'), 'hasil pencarian tampil di katalog');
+  assert.ok(customIds(payload).some((id) => id.startsWith('nobarlk:pick:')), 'tombol pilih judul tersedia');
+
+  // URL pencarian tanpa kata kunci: pesan jelas, tanpa request.
+  const before = searchQueries.length;
+  const empty = makeInteraction();
+  await startCatalog(empty.interaction, { mode: 'search', type: 'all', query: 'https://tv13.lk21official.cc/search' });
+  assert.equal(searchQueries.length, before, 'tidak ada request untuk URL pencarian kosong');
+  assert.match(JSON.stringify(lastPayload(empty.calls)), /tidak berisi kata kunci/i);
 });
