@@ -100,7 +100,7 @@ export async function buildMainRows(client) {
     new ActionRowBuilder().addComponents(
       new ButtonBuilder()
         .setCustomId('menu:list')
-        .setLabel('List Menu')
+        .setLabel('Pilih Kategori Menu')
         .setEmoji('🍁')
         .setStyle(ButtonStyle.Primary),
     ),
