@@ -145,6 +145,7 @@ export default {
               playing: Boolean(videoUrl),
               position: 0,
               stopped: false,
+              hostId: interaction.user.id,
               title: baseTitle,
             }),
             signal: AbortSignal.timeout(20000),

@@ -775,6 +775,110 @@
   @media (prefers-reduced-motion: reduce) {
     .btn-primary, .btn-ghost, .stage-btn, .quick-row button, .toast { transition: none; animation: none; }
   }
+  /* ---------- live chat refinement (pola Twitch/Discord/YouTube) ---------- */
+  .comments-col { position: relative; }
+  .comment { animation: comment-in 0.22s ease both; }
+  @keyframes comment-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  /* Pesan beruntun dari penulis sama dikelompokkan (pola Discord):
+     header + avatar disembunyikan, teks menempel ke pesan sebelumnya. */
+  .comment.grouped { padding-top: 2px; padding-bottom: 2px; animation: none; }
+  .comment.grouped .comment-meta { display: none; }
+  .comment.grouped .cavatar, .comment.grouped .cavatar-fallback { visibility: hidden; }
+  .comment.is-pinned { border-left: 3px solid #ffd60a; background: rgba(255, 214, 10, 0.08); }
+  .badge-host, .badge-you {
+    font-size: 9px; font-weight: 800; letter-spacing: 0.05em; line-height: 1;
+    padding: 3px 6px; border-radius: 999px; flex: none;
+  }
+  .badge-host { background: #ffd60a; color: #3a2d00; }
+  .badge-you { background: #0a84ff; color: #fff; }
+  .reply-quote {
+    display: flex; gap: 6px; align-items: baseline;
+    font-size: 11px; color: var(--muted);
+    border-left: 2px solid rgba(255, 255, 255, 0.35);
+    padding-left: 8px; margin-bottom: 4px;
+  }
+  .reply-quote .rq-name { font-weight: 700; color: var(--text); flex: none; }
+  .reply-quote .rq-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .reactions-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .reaction-chip {
+    font-size: 12px; line-height: 1.2;
+    padding: 3px 9px; border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text); cursor: pointer; touch-action: manipulation;
+    transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.12s ease;
+  }
+  .reaction-chip:active { transform: scale(0.94); }
+  .reaction-chip.mine { border-color: #0a84ff; background: rgba(10, 132, 255, 0.28); }
+  .comment-actions {
+    position: absolute; top: 6px; right: 8px;
+    display: flex; gap: 4px;
+    opacity: 0; pointer-events: none;
+    transition: opacity 0.15s ease;
+  }
+  .comment:hover .comment-actions, .comment:focus-within .comment-actions { opacity: 1; pointer-events: auto; }
+  @media (hover: none) { .comment-actions { opacity: 0.55; pointer-events: auto; } }
+  .comment-actions button {
+    width: 26px; height: 26px; border-radius: 999px;
+    display: grid; place-items: center;
+    font-size: 13px; line-height: 1;
+    border: 1px solid rgba(255, 255, 255, 0.20);
+    background: rgba(28, 28, 36, 0.72);
+    color: var(--text); cursor: pointer; touch-action: manipulation;
+    backdrop-filter: blur(10px) saturate(160%);
+    -webkit-backdrop-filter: blur(10px) saturate(160%);
+  }
+  .system-message {
+    align-self: center;
+    font-size: 11.5px; font-weight: 600; color: var(--muted);
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 999px; padding: 4px 12px;
+  }
+  .pinned-bar {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 12px;
+    background: rgba(255, 214, 10, 0.10);
+    border: 1px solid rgba(255, 214, 10, 0.35);
+    border-radius: 14px; padding: 8px 10px;
+  }
+  .pinned-bar .pin-label { font-weight: 800; color: #ffd60a; flex: none; }
+  .pinned-bar .pinned-text {
+    flex: 1; min-width: 0;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .pinned-bar button, .reply-bar button {
+    flex: none; width: 24px; height: 24px; border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    background: rgba(255, 255, 255, 0.08); color: var(--text);
+    font-size: 14px; line-height: 1; cursor: pointer;
+  }
+  .reply-bar {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 12px; color: var(--muted);
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-left: 3px solid #0a84ff;
+    border-radius: 12px; padding: 7px 10px;
+  }
+  .reply-bar .reply-bar-text {
+    flex: 1; min-width: 0;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .new-msg-pill {
+    position: absolute; left: 50%; transform: translateX(-50%);
+    bottom: 128px; z-index: 6;
+    font-size: 12px; font-weight: 700;
+    padding: 7px 14px; border-radius: 999px;
+    background: #0a84ff; color: #fff;
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    box-shadow: 0 8px 24px rgba(10, 132, 255, 0.45);
+    cursor: pointer; touch-action: manipulation;
+    animation: comment-in 0.2s ease both;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .comment, .new-msg-pill { animation: none; }
+  }
   @media (prefers-reduced-transparency: reduce) {
     header, .panel, .btn-ghost, .toast, .diagnostics, #syncInfo {
       background: rgba(28, 28, 36, 0.92);
@@ -831,6 +935,11 @@
     <aside class="comments-col panel liquid-spec">
       <div id="avatarStrip" class="avatar-strip" hidden></div>
       <div class="comments-head"><span>💬 Komentar</span><span id="commentCount" class="comment-count"></span></div>
+      <div id="pinnedBar" class="pinned-bar" hidden>
+        <span class="pin-label">📌 Disematkan</span>
+        <span id="pinnedText" class="pinned-text"></span>
+        <button id="pinnedClose" type="button" aria-label="Lepas sematan">×</button>
+      </div>
       <div class="me-row" id="meRow">
         <span>Komentar sebagai:</span>
         <span id="meName" class="me-name">Kamu</span>
@@ -840,6 +949,7 @@
       <div id="commentList" class="comment-list">
         <div class="comment-empty">Belum ada komentar. Jadi yang pertama!</div>
       </div>
+      <button id="newMsgPill" class="new-msg-pill" type="button" hidden>↓ Pesan baru</button>
       <div class="quick-row" id="quickRow">
         <button type="button" data-emoji="😂" aria-label="kirim 😂">😂</button>
         <button type="button" data-emoji="🔥" aria-label="kirim 🔥">🔥</button>
@@ -847,6 +957,10 @@
         <button type="button" data-emoji="👏" aria-label="kirim 👏">👏</button>
         <button type="button" data-emoji="😮" aria-label="kirim 😮">😮</button>
         <button type="button" data-emoji="🎬" aria-label="kirim 🎬">🎬</button>
+      </div>
+      <div id="replyBar" class="reply-bar" hidden>
+        <span id="replyText" class="reply-bar-text"></span>
+        <button id="replyCancel" type="button" aria-label="Batalkan balasan">×</button>
       </div>
       <div class="row comment-input-row">
         <input id="commentInput" type="text" maxlength="300" placeholder="Tulis komentar…" autocomplete="off" />
@@ -923,6 +1037,13 @@ const fsBtn = document.getElementById('fsBtn');
 const meNameInputEl = document.getElementById('meNameInput');
 const authBtnEl = document.getElementById('authBtn');
 const authDiagEl = document.getElementById('authDiag');
+const pinnedBarEl = document.getElementById('pinnedBar');
+const pinnedTextEl = document.getElementById('pinnedText');
+const pinnedCloseEl = document.getElementById('pinnedClose');
+const replyBarEl = document.getElementById('replyBar');
+const replyTextEl = document.getElementById('replyText');
+const replyCancelEl = document.getElementById('replyCancel');
+const newMsgPillEl = document.getElementById('newMsgPill');
 const meNameEl = document.getElementById('meName');
 let myName = 'Kamu';
 let myUserId = null;
@@ -948,6 +1069,12 @@ let commentsReady = false;
 let commentTotal = 0;
 let commentHistory = [];
 let commentSaveTimer = 0;
+let currentHostId = null;
+let pinnedCid = null;
+let replyTo = null;
+let unreadBelow = 0;
+let prevParticipantIds = null;
+const commentById = new Map();
 
 const urlParams = new URLSearchParams(location.search);
 let room = urlParams.get('room');
@@ -1398,6 +1525,10 @@ function applyState(state) {
   currentWriterId = typeof state.writerId === 'string' && state.writerId ? state.writerId : null;
   lastStateUpdatedAt = Number.isFinite(state.updatedAt) ? state.updatedAt : 0;
   sawActiveSession = true;
+  if (typeof state.hostId === 'string' && state.hostId && state.hostId !== currentHostId) {
+    currentHostId = state.hostId;
+    refreshHostBadges();
+  }
   // State dari instance serverless yang basi (updatedAt lebih lama dari
   // yang sudah kita lihat/posting) tidak boleh menarik posisi kembali.
   if (lastStateUpdatedAt && lastStateUpdatedAt < lastStateVersion) {
@@ -1471,15 +1602,17 @@ async function poll() {
     if (!res.ok) return null;
     const data = await res.json();
     // data.state bisa null tapi komentar tetap ikut (room tanpa state).
-    const entry = { state: data.state ?? null, room: r, comments: Array.isArray(data.comments) ? data.comments : [] };
-    return entry.state || entry.comments.length ? entry : null;
+    const entry = { state: data.state ?? null, room: r, comments: Array.isArray(data.comments) ? data.comments : [], pinnedCid: data.pinnedCid ?? null };
+    return entry.state || entry.comments.length || entry.pinnedCid ? entry : null;
   }));
   let best = null;
   const piggybacked = [];
+  let foundPinned;
   for (const item of results) {
     if (item.status !== 'fulfilled' || !item.value) continue;
     const cand = item.value;
     piggybacked.push(...cand.comments);
+    if (foundPinned === undefined && cand.pinnedCid !== undefined) foundPinned = cand.pinnedCid;
     if (!cand.state) continue;
     if (!best) { best = cand; continue; }
     const a = Number(cand.state.updatedAt) || 0;
@@ -1487,12 +1620,13 @@ async function poll() {
     // Saat timestamp sama (state lama tanpa updatedAt), stopped menang.
     if (a > b || (a === b && cand.state.stopped && !best.state.stopped)) best = cand;
   }
-  if (piggybacked.length) ingestComments(piggybacked);
   if (best) {
     bestRoom = best.room;
     applyState(best.state);
     updateDebug(`${best.state.stopped ? 'stopped' : 'state'}@${best.room.slice(0, 10)}`);
   }
+  if (foundPinned !== undefined) setPinnedCid(foundPinned);
+  if (piggybacked.length) ingestComments(piggybacked);
 }
 
 // ---------- komentar live ----------
@@ -1576,11 +1710,160 @@ function restoreComments() {
   scrollCommentsBottom();
 }
 
+function findCommentRow(cid) {
+  if (!commentListEl || !cid) return null;
+  for (const el of commentListEl.children) {
+    if (el.classList?.contains('comment') && el.dataset.cid === cid) return el;
+  }
+  return null;
+}
+
+function renderReactionsRow(c) {
+  const reactions = c.reactions && typeof c.reactions === 'object' ? c.reactions : {};
+  const entries = Object.entries(reactions)
+    .map(([emoji, who]) => ({ emoji, list: Array.isArray(who) ? who : [] }))
+    .filter((e) => e.list.length)
+    .sort((a, b) => b.list.length - a.list.length);
+  if (!entries.length) return null;
+  const row = document.createElement('div');
+  row.className = 'reactions-row';
+  row.dataset.forCid = c.id;
+  for (const { emoji, list } of entries) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = `reaction-chip${list.includes(syncClientId) ? ' mine' : ''}`;
+    chip.dataset.act = 'react';
+    chip.dataset.emoji = emoji;
+    chip.textContent = `${emoji} ${list.length}`;
+    row.appendChild(chip);
+  }
+  return row;
+}
+
+function updateReactionsDom(c) {
+  const row = findCommentRow(c.id);
+  if (!row) return;
+  row.querySelector('.reactions-row')?.remove();
+  const fresh = renderReactionsRow(c);
+  if (fresh) row.querySelector('.comment-body')?.appendChild(fresh);
+}
+
+function refreshPinnedStyles() {
+  if (!commentListEl) return;
+  for (const el of commentListEl.children) {
+    if (el.classList?.contains('comment')) {
+      el.classList.toggle('is-pinned', !!pinnedCid && el.dataset.cid === pinnedCid);
+    }
+  }
+}
+
+function renderPinnedBar() {
+  if (!pinnedBarEl || !pinnedTextEl) return;
+  const target = pinnedCid
+    ? (commentById.get(pinnedCid) ?? commentHistory.find((x) => x.id === pinnedCid))
+    : null;
+  if (!target) {
+    pinnedBarEl.hidden = true;
+    return;
+  }
+  pinnedBarEl.hidden = false;
+  pinnedTextEl.textContent = `${target.name || 'Anon'}: ${target.text || ''}`;
+  pinnedTextEl.title = target.text || '';
+}
+
+function setPinnedCid(cid) {
+  const next = cid ?? null;
+  if (next === pinnedCid) return;
+  pinnedCid = next;
+  refreshPinnedStyles();
+  renderPinnedBar();
+}
+
+function refreshHostBadges() {
+  if (!commentListEl) return;
+  for (const el of commentListEl.children) {
+    if (!el.classList?.contains('comment')) continue;
+    el.querySelector('.badge-host')?.remove();
+    if (currentHostId && el.dataset.authorId === currentHostId) {
+      const badge = document.createElement('span');
+      badge.className = 'badge-host';
+      badge.textContent = 'HOST';
+      el.querySelector('.comment-meta')?.prepend(badge);
+    }
+  }
+}
+
+// Pesan sistem lokal (pola Discord USER_JOIN): tidak dikirim ke server.
+function appendSystemMessage(text) {
+  if (!commentListEl) return;
+  commentListEl.querySelector('.comment-empty')?.remove();
+  const el = document.createElement('div');
+  el.className = 'system-message';
+  el.textContent = text;
+  commentListEl.appendChild(el);
+}
+
+function setReplyTo(comment) {
+  replyTo = comment ? { id: comment.id, name: comment.name || 'Anon', text: comment.text || '' } : null;
+  if (replyBarEl) replyBarEl.hidden = !replyTo;
+  if (replyTextEl) replyTextEl.textContent = replyTo ? `↩ ${replyTo.name}: ${replyTo.text}` : '';
+  if (replyTo) commentInputEl?.focus();
+}
+
+async function postCommentAction(body) {
+  const targets = rooms.length ? rooms : (room ? [room] : []);
+  if (!targets.length) return false;
+  const results = await Promise.allSettled(targets.map((r) =>
+    fetch(`${apiBase()}/nobar`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ room: r, ...body }),
+    }).then((res) => { if (!res.ok) throw new Error(`HTTP ${res.status}`); return res; }),
+  ));
+  return results.some((r) => r.status === 'fulfilled');
+}
+
+async function reactTo(cid, emoji) {
+  const target = commentById.get(cid);
+  if (!target) return;
+  if (!target.reactions || typeof target.reactions !== 'object') target.reactions = {};
+  const arr = Array.isArray(target.reactions[emoji]) ? target.reactions[emoji] : [];
+  const at = arr.indexOf(syncClientId);
+  if (at >= 0) arr.splice(at, 1); else arr.push(syncClientId);
+  if (arr.length) target.reactions[emoji] = arr; else delete target.reactions[emoji];
+  updateReactionsDom(target);
+  schedulePersistComments();
+  await postCommentAction({ action: 'react', cid, emoji, writerId: syncClientId });
+  pollComments();
+}
+
+async function pinToggle(cid) {
+  const next = pinnedCid === cid ? null : cid;
+  setPinnedCid(next);
+  await postCommentAction({ action: 'pin', cid });
+  pollComments();
+}
+
 function appendComment(c) {
   if (!commentListEl) return;
   commentListEl.querySelector('.comment-empty')?.remove();
   const row = document.createElement('div');
   row.className = `comment${c.writerId === syncClientId ? ' mine' : ''}`;
+  row.dataset.cid = c.id;
+  row.dataset.author = c.authorId || c.writerId || '';
+  row.dataset.authorId = c.authorId || '';
+  row.dataset.ts = String(c.ts ?? Date.now());
+  if (c.id === pinnedCid) row.classList.add('is-pinned');
+  // Kelompok beruntun dari penulis sama (<2 menit): pola Discord —
+  // header + avatar pesan lanjutan disembunyikan, teks rapat di bawahnya.
+  const authorKey = c.authorId || c.writerId || '';
+  if (authorKey && commentListEl) {
+    const prevComment = [...commentListEl.children].filter((el) => el.classList?.contains('comment')).pop();
+    if (prevComment && prevComment.dataset.author === authorKey) {
+      const gap = (c.ts ?? Date.now()) - Number(prevComment.dataset.ts || 0);
+      if (gap >= 0 && gap < 120000) row.classList.add('grouped');
+    }
+  }
 
   const avatarUrl = avatarUrlFor(c.authorId, c.avatarHash);
   let avatarEl;
@@ -1615,17 +1898,61 @@ function appendComment(c) {
   timeEl.textContent = fmtClock(c.ts);
   timeEl.title = new Date(c.ts).toLocaleString('id-ID');
   meta.append(nameEl, timeEl);
+  // Badge ala Twitch/Discord: ikon/label peran di samping nama.
+  if (currentHostId && c.authorId === currentHostId) {
+    const badge = document.createElement('span');
+    badge.className = 'badge-host';
+    badge.textContent = 'HOST';
+    meta.prepend(badge);
+  }
+  if (c.writerId === syncClientId) {
+    const badge = document.createElement('span');
+    badge.className = 'badge-you';
+    badge.textContent = 'KAMU';
+    meta.appendChild(badge);
+  }
   const body = document.createElement('div');
   body.className = 'ctext';
   body.textContent = c.text;
+  if (c.reply?.text) {
+    const quote = document.createElement('div');
+    quote.className = 'reply-quote';
+    const qName = document.createElement('span');
+    qName.className = 'rq-name';
+    qName.textContent = c.reply.name || 'Anon';
+    const qText = document.createElement('span');
+    qText.className = 'rq-text';
+    qText.textContent = c.reply.text;
+    quote.append(qName, qText);
+    bodyCol.appendChild(quote);
+  }
   bodyCol.append(meta, body);
+  const reactionsRow = renderReactionsRow(c);
+  if (reactionsRow) bodyCol.appendChild(reactionsRow);
   row.append(avatarEl, bodyCol);
+  // Action bar (pola Discord/YouTube): reaksi, pin, balas — hover di
+  // desktop, terlihat redup di layar sentuh (CSS hover:none).
+  const actions = document.createElement('div');
+  actions.className = 'comment-actions';
+  for (const [act, label, title] of [['react', '❤️', 'Reaksi'], ['pin', '📌', 'Sematkan'], ['reply', '↩️', 'Balas']]) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.dataset.act = act;
+    if (act === 'react') btn.dataset.emoji = '❤️';
+    btn.title = title;
+    btn.setAttribute('aria-label', title);
+    btn.textContent = label;
+    actions.appendChild(btn);
+  }
+  row.appendChild(actions);
   commentListEl.appendChild(row);
   commentTotal += 1;
   if (commentCountEl) commentCountEl.textContent = commentTotal ? `· ${commentTotal}` : '';
+  commentById.set(c.id, c);
   commentHistory.push({
     id: c.id, name: c.name, text: c.text, writerId: c.writerId ?? null,
     authorId: c.authorId ?? null, avatarHash: c.avatarHash ?? null, ts: c.ts ?? Date.now(),
+    reply: c.reply ?? null, reactions: c.reactions ?? {},
   });
   if (commentHistory.length > 100) commentHistory.splice(0, commentHistory.length - 100);
   schedulePersistComments();
@@ -1670,15 +1997,17 @@ async function sendComment(rawText) {
     : `c${Date.now()}${Math.random().toString(36).slice(2, 10)}`;
   seenCommentIds.add(cid);
   const wasNear = isNearBottom();
-  appendComment({ id: cid, name: myName, text, writerId: syncClientId, authorId: myUserId, avatarHash: myAvatarHash, ts: Date.now() });
+  const replySnapshot = replyTo;
+  appendComment({ id: cid, name: myName, text, writerId: syncClientId, authorId: myUserId, avatarHash: myAvatarHash, ts: Date.now(), reply: replySnapshot });
   if (wasNear) scrollCommentsBottom();
   await Promise.allSettled(targets.map((r) =>
     fetch(`${apiBase()}/nobar`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'comment', room: r, name: myName, text, cid, writerId: syncClientId, authorId: myUserId, avatar: myAvatarHash }),
+      body: JSON.stringify({ action: 'comment', room: r, name: myName, text, cid, writerId: syncClientId, authorId: myUserId, avatar: myAvatarHash, ...(replySnapshot ? { reply: replySnapshot } : {}) }),
     }).catch(() => {}),
   ));
+  setReplyTo(null);
   // Segarkan bacaan segera (perangkat lain keburu membaca dari poll berikutnya).
   pollComments();
 }
@@ -1687,19 +2016,42 @@ function ingestComments(list) {
   if (!Array.isArray(list) || !list.length) return;
   const fresh = [];
   for (const c of list) {
-    if (!c?.id || seenCommentIds.has(c.id)) continue;
+    if (!c?.id) continue;
+    if (seenCommentIds.has(c.id)) {
+      // Pesan lama yang reaksinya berubah (dari client lain): perbarui DOM.
+      const known = commentById.get(c.id);
+      if (known) {
+        known.reactions = c.reactions ?? {};
+        updateReactionsDom(known);
+      }
+      continue;
+    }
     seenCommentIds.add(c.id);
     fresh.push(c);
   }
   if (!fresh.length) return;
   fresh.sort((a, b) => (a.ts || 0) - (b.ts || 0));
   const wasNear = isNearBottom();
+  let othersNew = 0;
   for (const c of fresh) {
     appendComment(c);
-    if (commentsReady && c.writerId !== syncClientId) showToast(c);
+    if (commentsReady && c.writerId !== syncClientId) {
+      showToast(c);
+      if (!wasNear) othersNew += 1;
+    }
   }
   commentsReady = true;
-  if (wasNear) scrollCommentsBottom();
+  if (wasNear) {
+    unreadBelow = 0;
+    if (newMsgPillEl) newMsgPillEl.hidden = true;
+    scrollCommentsBottom();
+  } else if (othersNew > 0) {
+    unreadBelow += othersNew;
+    if (newMsgPillEl) {
+      newMsgPillEl.hidden = false;
+      newMsgPillEl.textContent = `↓ ${unreadBelow} pesan baru`;
+    }
+  }
 }
 
 async function pollComments() {
@@ -1713,14 +2065,17 @@ async function pollComments() {
   const targets = rooms.length ? rooms : (room ? [room] : []);
   if (!targets.length) return;
   const collected = [];
+  let latestPinned;
   for (const targetRoom of targets) {
     try {
       const res = await fetch(`${apiBase()}/nobar?room=${encodeURIComponent(targetRoom)}&comments=1&after=0`, { cache: 'no-store' });
       if (!res.ok) continue;
       const data = await res.json();
       if (Array.isArray(data.comments)) collected.push(...data.comments);
+      if (latestPinned === undefined && data.pinnedCid !== undefined) latestPinned = data.pinnedCid;
     } catch { /* abaikan gagal poll room ini */ }
   }
+  if (latestPinned !== undefined) setPinnedCid(latestPinned);
   ingestComments(collected);
 }
 
@@ -1870,6 +2225,32 @@ document.getElementById('quickRow')?.addEventListener('click', (e) => {
   if (btn) sendComment(btn.dataset.emoji);
 });
 
+// Aksi per komentar (delegasi): reaksi ❤️, sematkan 📌, balas ↩️.
+commentListEl?.addEventListener('click', (e) => {
+  const btn = e.target.closest?.('button[data-act]');
+  if (!btn) return;
+  const row = btn.closest?.('.comment');
+  const cid = row?.dataset.cid;
+  const target = cid ? commentById.get(cid) : null;
+  if (!target) return;
+  if (btn.dataset.act === 'react') reactTo(cid, btn.dataset.emoji || '❤️');
+  else if (btn.dataset.act === 'pin') pinToggle(cid);
+  else if (btn.dataset.act === 'reply') setReplyTo(target);
+});
+pinnedCloseEl?.addEventListener('click', () => { if (pinnedCid) pinToggle(pinnedCid); });
+replyCancelEl?.addEventListener('click', () => setReplyTo(null));
+newMsgPillEl?.addEventListener('click', () => {
+  scrollCommentsBottom();
+  unreadBelow = 0;
+  newMsgPillEl.hidden = true;
+});
+commentListEl?.addEventListener('scroll', () => {
+  if (isNearBottom()) {
+    unreadBelow = 0;
+    if (newMsgPillEl) newMsgPillEl.hidden = true;
+  }
+}, { passive: true });
+
 // Strip foto peserta di atas komentar: semua yang ada di roster
 // sedang menonton (ring emas). Kosong -> strip disembunyikan.
 function renderAvatarStrip(list) {
@@ -1913,6 +2294,18 @@ function renderParticipants(list) {
   lastParticipants = list;
   participantsEl.textContent = list.map((p) => p.global_name || p.username).join(', ');
   renderAvatarStrip(list);
+  // Pesan sistem bergabung/keluar (pola USER_JOIN Discord), lokal saja —
+  // hanya dari perubahan roster berikutnya, bukan daftar awal.
+  const nextIds = new Map(list.filter((p) => p?.id).map((p) => [String(p.id), p.global_name || p.username || 'Pengguna']));
+  if (prevParticipantIds) {
+    for (const [id, name] of nextIds) {
+      if (!prevParticipantIds.has(id)) appendSystemMessage(`${name} bergabung 👋`);
+    }
+    for (const [id, name] of prevParticipantIds) {
+      if (!nextIds.has(id)) appendSystemMessage(`${name} meninggalkan nobar`);
+    }
+  }
+  prevParticipantIds = nextIds;
   if (myUserId) return;
   // Resolusi otomatis tanpa memilih apa pun:
   // 1) id tersimpan dari sesi sebelumnya ada di roster,

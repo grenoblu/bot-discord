@@ -26,6 +26,7 @@ export async function stopNobarSession(session, { apiBase = activityApiBase() } 
       playing: false,
       position: 0,
       stopped: true,
+      hostId: session.hostId,
       title: sessionTitleText(session),
     }).catch(() => false);
     activity = ok ? 'stopped' : 'failed';

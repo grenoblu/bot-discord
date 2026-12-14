@@ -1,8 +1,11 @@
 // State sinkronisasi nobar per room (room = channelId dari SDK / bot).
 // GET  ?room=xxx  -> { state: {videoUrl, fallbackUrl, writerId, playing, position, expectedPosition, updatedAt} | null }
 // POST {room, videoUrl, fallbackUrl?, writerId?, playing, position} -> simpan state terakhir (last-writer-wins)
-// GET  ?room=xxx&comments=1&after=<seq> -> { comments: [{seq,id,name,text,writerId,ts}] } (seq > after)
-// POST {room, action:'comment', name, text, cid, writerId, authorId?} -> tambah komentar room (maks 100 terakhir)
+// GET  ?room=xxx&comments=1&after=<seq> -> { comments: [...], pinnedCid }
+// POST {room, action:'comment', name, text, cid, writerId, authorId?, avatar?, reply?} -> tambah komentar room (maks 100 terakhir)
+// POST {room, action:'react', cid, emoji, writerId} -> toggle reaksi ❤️/🔥/😂/👏 pada komentar
+// POST {room, action:'pin', cid} -> sematkan/lepas sematan komentar (1 per room)
+// GET state biasa ikut menyertakan comments terakhir + pinnedCid (jalur poll terbukti).
 // fallbackUrl (opsional): URL playlist /play LK21 yang dipakai player
 // Activity sebagai cadangan bila playlist utama (proxy_hls) gagal.
 // Client lama yang tidak mengirimnya tidak mengosongkan nilai lama.
@@ -18,6 +21,8 @@
 const rooms = new Map();
 const commentsByRoom = new Map();
 const commentSeqByRoom = new Map();
+const pinnedByRoom = new Map();
+const REACTION_EMOJIS = new Set(['❤️', '🔥', '😂', '👏']);
 const TTL_MS = 6 * 60 * 60 * 1000;
 const COMMENTS_MAX = 100;
 
@@ -29,7 +34,7 @@ function prune() {
   for (const [room, list] of commentsByRoom) {
     const fresh = list.filter((c) => now - c.ts <= TTL_MS);
     if (fresh.length) commentsByRoom.set(room, fresh);
-    else { commentsByRoom.delete(room); commentSeqByRoom.delete(room); }
+    else { commentsByRoom.delete(room); commentSeqByRoom.delete(room); pinnedByRoom.delete(room); }
   }
 }
 
@@ -57,6 +62,24 @@ function cleanAvatarHash(v) {
 function listComments(room, after = 0) {
   const list = commentsByRoom.get(room) ?? [];
   return list.filter((c) => c.seq > after);
+}
+
+function pinnedFor(room) {
+  const cid = pinnedByRoom.get(room);
+  if (!cid) return null;
+  if (!(commentsByRoom.get(room) ?? []).some((c) => c.id === cid)) {
+    pinnedByRoom.delete(room);
+    return null;
+  }
+  return cid;
+}
+
+function cleanReply(v) {
+  if (!v || typeof v !== 'object') return null;
+  const id = cleanWriterId(v.cid);
+  const text = cleanCommentText(v.text)?.slice(0, 80);
+  if (!id || !text) return null;
+  return { id, name: cleanCommentName(v.name), text };
 }
 
 function cleanRoom(v) {
@@ -109,19 +132,20 @@ export default function handler(req, res) {
     if (!room) return res.status(400).json({ error: 'room required' });
     if (params.get('comments') === '1') {
       const after = Math.max(0, Math.floor(Number(params.get('after')) || 0));
-      return res.status(200).json({ comments: listComments(room, after) });
+      return res.status(200).json({ comments: listComments(room, after), pinnedCid: pinnedFor(room) });
     }
     // Komentar terakhir ikut di respons state biasa: poll state adalah
     // jalur yang terbukti jalan di semua client (termasuk lewat proxy
     // Discord), jadi komentar menumpang di sana — dedupe per cid di client.
     const recentComments = listComments(room, 0).slice(-30);
+    const pinnedCid = pinnedFor(room);
     const s = rooms.get(room);
-    if (!s) return res.status(200).json({ state: null, comments: recentComments });
+    if (!s) return res.status(200).json({ state: null, comments: recentComments, pinnedCid });
     // Ekstrapolasi posisi dibatasi 20 detik: bila writer hilang, posisi
     // harapan tidak lari maju tanpa batas ("maju sendiri").
     const elapsedSec = s.playing ? Math.min((Date.now() - s.updatedAt) / 1000, 20) : 0;
     const expectedPosition = s.position + elapsedSec;
-    return res.status(200).json({ state: { ...s, expectedPosition }, comments: recentComments });
+    return res.status(200).json({ state: { ...s, expectedPosition }, comments: recentComments, pinnedCid });
   }
 
   if (req.method === 'POST') {
@@ -140,6 +164,8 @@ export default function handler(req, res) {
         writerId: cleanWriterId(body.writerId),
         authorId: cleanSnowflake(body.authorId),
         avatarHash: cleanAvatarHash(body.avatar),
+        reply: cleanReply(body.reply),
+        reactions: {},
         ts: Date.now(),
       };
       const list = commentsByRoom.get(room) ?? [];
@@ -147,6 +173,28 @@ export default function handler(req, res) {
       if (list.length > COMMENTS_MAX) list.splice(0, list.length - COMMENTS_MAX);
       commentsByRoom.set(room, list);
       return res.status(200).json({ ok: true, comment });
+    }
+    if (body.action === 'react') {
+      const emoji = REACTION_EMOJIS.has(body.emoji) ? body.emoji : null;
+      const cid = cleanWriterId(body.cid);
+      const wid = cleanWriterId(body.writerId);
+      if (!room || !cid || !emoji) return res.status(400).json({ error: 'room, cid & emoji required' });
+      const target = (commentsByRoom.get(room) ?? []).find((c) => c.id === cid);
+      if (!target) return res.status(404).json({ error: 'comment not found' });
+      if (!target.reactions || typeof target.reactions !== 'object') target.reactions = {};
+      const arr = Array.isArray(target.reactions[emoji]) ? target.reactions[emoji] : [];
+      const actor = wid ?? `anon-${Date.now()}`;
+      const at = arr.indexOf(actor);
+      if (at >= 0) arr.splice(at, 1); else arr.push(actor);
+      if (arr.length) target.reactions[emoji] = arr; else delete target.reactions[emoji];
+      return res.status(200).json({ ok: true, reactions: target.reactions });
+    }
+    if (body.action === 'pin') {
+      const cid = cleanWriterId(body.cid);
+      if (!room || !cid) return res.status(400).json({ error: 'room & cid required' });
+      if (pinnedByRoom.get(room) === cid) pinnedByRoom.delete(room);
+      else pinnedByRoom.set(room, cid);
+      return res.status(200).json({ ok: true, pinnedCid: pinnedFor(room) });
     }
     const stopped = body.stopped === true;
     let videoUrl = cleanUrl(body.videoUrl);
@@ -174,10 +222,15 @@ export default function handler(req, res) {
     const writerId = body.writerId === undefined
       ? (rooms.get(room)?.writerId ?? null)
       : (cleanWriterId(body.writerId) ?? (rooms.get(room)?.writerId ?? null));
+    // hostId sesi (untuk badge HOST di komentar): pola yang sama.
+    const hostId = body.hostId === undefined
+      ? (rooms.get(room)?.hostId ?? null)
+      : (cleanSnowflake(body.hostId) ?? (rooms.get(room)?.hostId ?? null));
     rooms.set(room, {
       videoUrl,
       fallbackUrl,
       writerId,
+      hostId,
       playing: stopped ? false : Boolean(body.playing),
       position,
       stopped,

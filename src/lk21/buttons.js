@@ -386,6 +386,7 @@ async function resolveAndSeedStream({ state, session }) {
       playing: false,
       position: 0,
       stopped: false,
+      hostId: session.hostId,
       title: sessionTitleText(session),
     });
   } else {
@@ -407,6 +408,7 @@ async function seedTitleOnly(session, extraRooms = []) {
       playing: false,
       position: 0,
       stopped: false,
+      hostId: session.hostId,
       title: sessionTitleText(session),
     }).catch(() => false);
     if (!ok) console.warn('nobarlk: seed judul-saja Activity gagal:', session.id);
