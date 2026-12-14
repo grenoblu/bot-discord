@@ -1414,24 +1414,23 @@ async function tryAuthenticate(sdk) {
     }
     setAuthDiag('authorize… (klik Authorize bila muncul popup)');
     const attempt = (async () => {
-      // Discord sekarang mewajibkan redirect_uri pada authorize (error:
-      // invalid_request Missing "redirect_uri"). Nilai = origin frame
-      // activity; URI persis ini harus terdaftar di Developer Portal →
-      // OAuth2 → Redirects, dan harus sama saat token exchange.
-      const redirectUri = location.origin;
+      // Pola resmi Discord: authorize TANPA redirect_uri (alur RPC
+      // menolaknya), prompt 'none'; redirect URI di portal cukup
+      // placeholder apa pun (mis. https://127.0.0.1) — SDK/client yang
+      // mengurus pengalihan internalnya.
       const { code } = await sdk.commands.authorize({
         client_id: clientId,
         response_type: 'code',
         state: syncClientId,
+        prompt: 'none',
         scope: ['identify'],
-        redirect_uri: redirectUri,
       });
       if (!code) { setAuthDiag('no-code'); return null; }
       setAuthDiag('token…');
       const res = await fetch(`${apiBase()}/token`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code, redirect_uri: redirectUri }),
+        body: JSON.stringify({ code }),
       });
       setAuthDiag(`token:${res.status}`);
       if (!res.ok) return null;

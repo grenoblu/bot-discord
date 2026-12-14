@@ -17,7 +17,7 @@ export default async function handler(req, res) {
   if (req.method === 'OPTIONS') return res.status(204).end();
   if (req.method !== 'POST') return res.status(405).json({ error: 'method not allowed' });
 
-  const { code, redirect_uri: redirectUri } = jsonBody(req);
+  const { code } = jsonBody(req);
   if (!code) return res.status(400).json({ error: 'code required' });
 
   const clientId = process.env.DISCORD_CLIENT_ID || process.env.CLIENT_ID;
@@ -34,8 +34,6 @@ export default async function handler(req, res) {
       client_secret: clientSecret,
       grant_type: 'authorization_code',
       code,
-      // Wajib sama persis dengan redirect_uri saat authorize.
-      ...(typeof redirectUri === 'string' && redirectUri ? { redirect_uri: redirectUri } : {}),
     }),
   });
   const data = await response.json().catch(() => ({}));
