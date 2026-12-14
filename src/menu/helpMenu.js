@@ -63,12 +63,12 @@ export async function buildMainMenu(client, username) {
     ...GROUPS.map((g) => `• Menu ${g.title}`),
     '',
     `**Example :** /menu ${GROUPS[0].title.toLowerCase()}`,
-    `Cx Corps — ${footerYear()}`,
   ].join('\n');
 
   return new EmbedBuilder()
     .setColor(0x5865f2)
     .setDescription(description)
+    .setFooter({ text: `Cx Corps — ${footerYear()}` })
     .setImage(MENU1_IMAGE)
     .setThumbnail(MENU1_THUMBNAIL);
 }
@@ -136,10 +136,11 @@ export function findGroupByName(name) {
 export function buildListEmbed() {
   const lines = ['**⌜ List Menu ⌟**', ''];
   for (const group of GROUPS) lines.push(`• Menu ${group.title}`);
-  lines.push('', `**Example :** /menu ${GROUPS[0].title.toLowerCase()}`, `Cx Corps — ${footerYear()}`);
+  lines.push('', `**Example :** /menu ${GROUPS[0].title.toLowerCase()}`);
   return new EmbedBuilder()
     .setColor(0x5865f2)
     .setDescription(lines.join('\n'))
+    .setFooter({ text: `Cx Corps — ${footerYear()}` })
     .setImage(MENU1_IMAGE)
     .setThumbnail(LIST_MENU_IMAGE);
 }
@@ -163,26 +164,27 @@ export function buildAllCategoriesEmbed(client) {
     }
     lines.push('');
   }
-  lines.push(`Cx Corps — ${footerYear()}`);
+  while (lines[lines.length - 1] === '') lines.pop();
   return new EmbedBuilder()
     .setColor(0x5865f2)
     .setDescription(lines.join('\n'))
+    .setFooter({ text: `Cx Corps — ${footerYear()}` })
     .setImage(MENU1_IMAGE)
     .setThumbnail(LIST_MENU_IMAGE);
 }
 
 export function buildCategoryEmbed(client, index) {
   const group = GROUPS[index] ?? GROUPS[0];
-  const lines = [`*⌜ Menu ${group.title} ⌟*`, ''];
+  const lines = [`**⌜ Menu ${group.title} ⌟**`, ''];
   for (const name of group.names) {
     const cmd = client.commands?.get(name);
     if (cmd) lines.push(`› /${cmd.data.name} — ${cmd.data.description}`);
   }
-  lines.push('', `Cx Corps — ${footerYear()}`);
   return new EmbedBuilder()
     .setColor(0x5865f2)
     .setTitle(`Menu ${group.title}`)
     .setDescription(lines.join('\n'))
+    .setFooter({ text: `Cx Corps — ${footerYear()}` })
     .setImage(MENU1_IMAGE)
     .setThumbnail(LIST_MENU_IMAGE);
 }
