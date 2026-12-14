@@ -450,13 +450,34 @@ function onCloseActivityButton() {
 closeActivityBtn?.addEventListener('pointerdown', onCloseActivityButton);
 closeActivityBtn?.addEventListener('click', onCloseActivityButton);
 
+// URL playlist/segmen LK21 (/api/lk21/hls|play) ditulis ulang lewat
+// domain kita sendiri: di dalam frame Discord lewat /.proxy, di luar
+// frame langsung. Sebagian perangkat peserta tidak bisa menjangkau host
+// upstream (restapi-base.vercel.app) dari jaringannya, sedangkan domain
+// ini terbukti bisa — dan sesi lama yang ter-seed URL upstream pun ikut
+// tertolong. URL lain (mp4/m3u8 langsung) tidak disentuh.
+function proxifyLk21Url(raw) {
+  try {
+    const u = new URL(raw, location.href);
+    if (!/(^|\/)api\/lk21\/(hls|play)$/.test(u.pathname)) return raw;
+    const url = new URL(raw);
+    // Sudah lewat domain kita (path sama, host beda) — jangan di-proxy ulang.
+    if (url.hostname.endsWith('.vercel.app') && !url.hostname.startsWith('restapi-')) return raw;
+    const prefix = apiBase().replace(/\/api$/, '');
+    return `${prefix}${u.pathname}${u.search}`;
+  } catch {
+    return raw;
+  }
+}
+
 // Pasang sumber ke <video>: untuk HLS pakai hls.js bila didukung
 // browser, selain itu biarkan native (Safari). Mengembalikan true
 // bila jalur HLS dipakai (errornya datang dari event hls.js, bukan
 // event 'error' video). startAt = posisi (detik) tempat hls.js mulai
 // mengunduh: tanpa ini hls.js selalu mulai dari segmen 0 sehingga
 // peserta yang bergabung di tengah film muter-muter menunggu buffer.
-function attachSource(url, startAt = 0) {
+function attachSource(rawUrl, startAt = 0) {
+  const url = proxifyLk21Url(rawUrl);
   destroyHls();
   if (isHlsUrl(url) && HlsLib && HlsLib.isSupported()) {
     const start = Number(startAt) > 0 ? Math.max(0, Number(startAt)) : -1;
