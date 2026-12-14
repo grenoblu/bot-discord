@@ -124,9 +124,11 @@ export default {
         description: `dibuat oleh ${interaction.user.username}`,
         reason: `stiker oleh ${interaction.user.id}`,
       });
+      // Balas dengan pesannya stikernya langsung (bukan lampiran PNG),
+      // supaya terasa benar-benar jadi stiker di chat.
       return fail({
         content: `✅ stiker **${sticker.name}** berhasil dibuat!`,
-        files: [file],
+        stickers: [sticker.id],
       });
     } catch (error) {
       const hint = /slot|full|maximum/i.test(error.message ?? '')
