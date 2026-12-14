@@ -863,8 +863,28 @@ function resetPlayerSize() {
 }
 
 video.addEventListener('loadedmetadata', fitPlayer);
-window.addEventListener('resize', fitPlayer);
+// Resize viewport karena keyboard mobile jangan menggambar ulang
+// ukuran player selagi mengetik (layout terasa ngebug/lompat-lompat).
+let fitRaf = 0;
+function onViewportResize() {
+  cancelAnimationFrame(fitRaf);
+  fitRaf = requestAnimationFrame(() => {
+    const tag = document.activeElement?.tagName || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    const visualH = window.visualViewport?.height ?? window.innerHeight;
+    if (visualH < window.innerHeight * 0.7) return;
+    fitPlayer();
+  });
+}
+window.addEventListener('resize', onViewportResize);
+window.visualViewport?.addEventListener('resize', onViewportResize);
 window.addEventListener('orientationchange', () => setTimeout(fitPlayer, 300));
+// Saat input fokus (keyboard terbuka), pastikan kolomnya terlihat.
+for (const el of [commentInputEl, urlEl]) {
+  el?.addEventListener('focus', () => {
+    setTimeout(() => el.scrollIntoView({ block: 'nearest' }), 350);
+  });
+}
 
 let suppressTimer = 0;
 function suppressPostBriefly() {
