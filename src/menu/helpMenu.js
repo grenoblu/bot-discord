@@ -125,7 +125,7 @@ export const GROUPS = [
   { title: 'Musik', names: ['play', 'skip', 'stop'] },
   { title: 'Nobar', names: ['nobar', 'nobarlatest', 'nobarsearch', 'nobarlist', 'nobarinfo', 'nobarstop'] },
   { title: 'Info', names: ['ping', 'menu', 'serverinfo', 'userinfo'] },
-  { title: 'Media', names: ['rule34'] },
+  { title: 'Media', names: ['rule34', 'tosticker'] },
 ];
 
 export function findGroupByName(name) {
