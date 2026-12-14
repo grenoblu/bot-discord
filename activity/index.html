@@ -321,6 +321,11 @@
     display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
     font-size: 12px; color: var(--muted);
   }
+  .auth-btn { padding: 6px 12px; font-size: 12px; }
+  .auth-diag {
+    font-family: var(--mono); font-size: 10px; color: var(--faint);
+    word-break: break-all; line-height: 1.5;
+  }
   .me-name { color: var(--accent); font-weight: 700; }
   #meNameInput {
     flex: 1; min-width: 150px;
@@ -394,7 +399,9 @@
       <div class="me-row" id="meRow">
         <span>Komentar sebagai:</span>
         <span id="meName" class="me-name">Kamu</span>
+        <button id="authBtn" class="btn-ghost auth-btn" type="button">🔐 Hubungkan Discord</button>
       </div>
+      <div id="authDiag" class="auth-diag">Login: belum dicoba</div>
       <div id="commentList" class="comment-list">
         <div class="comment-empty">Belum ada komentar. Jadi yang pertama!</div>
       </div>
@@ -469,6 +476,8 @@ const commentCountEl = document.getElementById('commentCount');
 const toastWrapEl = document.getElementById('toastWrap');
 const landscapeBtn = document.getElementById('landscapeBtn');
 const meNameInputEl = document.getElementById('meNameInput');
+const authBtnEl = document.getElementById('authBtn');
+const authDiagEl = document.getElementById('authDiag');
 const meNameEl = document.getElementById('meName');
 let myName = 'Kamu';
 let myUserId = null;
@@ -476,6 +485,11 @@ let myAvatarHash = null;
 let lastParticipants = [];
 let lastParticipantsError = '';
 let authDiag = 'idle';
+let authInFlight = false;
+function setAuthDiag(text) {
+  authDiag = text;
+  if (authDiagEl) authDiagEl.textContent = `Login: ${text} · peserta: ${lastParticipants.length}`;
+}
 // Nama dari sesi sebelumnya (ketikan lama) dipakai untuk mencocokkan
 // diri di roster peserta asli.
 try {
@@ -1354,6 +1368,7 @@ function applyMyIdentity(person) {
   myUserId = person.id ? String(person.id) : myUserId;
   myAvatarHash = typeof person.avatar === 'string' && person.avatar ? person.avatar : myAvatarHash;
   if (meNameEl) { meNameEl.hidden = false; meNameEl.textContent = myName; }
+  if (authBtnEl && myUserId) authBtnEl.hidden = true;
   try {
     if (myUserId) localStorage.setItem('nobarMeId', myUserId);
     localStorage.setItem('nobarMeName', myName);
@@ -1390,37 +1405,45 @@ async function refreshParticipants() {
 // identitas diterapkan langsung kapan pun authenticate selesai;
 // tahapnya dicatat di authDiag untuk baris Diagnostik.
 async function tryAuthenticate(sdk) {
+  if (authInFlight) return null;
+  authInFlight = true;
   try {
     if (typeof sdk.commands?.authorize !== 'function' || typeof sdk.commands?.authenticate !== 'function') {
-      authDiag = 'no-cmd';
+      setAuthDiag('no-cmd');
       return null;
     }
-    authDiag = 'authorize…';
+    setAuthDiag('authorize… (klik Authorize bila muncul popup)');
     const attempt = (async () => {
+      // Discord sekarang mewajibkan redirect_uri pada authorize (error:
+      // invalid_request Missing "redirect_uri"). Nilai = origin frame
+      // activity; URI persis ini harus terdaftar di Developer Portal →
+      // OAuth2 → Redirects, dan harus sama saat token exchange.
+      const redirectUri = location.origin;
       const { code } = await sdk.commands.authorize({
         client_id: clientId,
         response_type: 'code',
         state: syncClientId,
         scope: ['identify'],
+        redirect_uri: redirectUri,
       });
-      if (!code) { authDiag = 'no-code'; return null; }
-      authDiag = 'token…';
+      if (!code) { setAuthDiag('no-code'); return null; }
+      setAuthDiag('token…');
       const res = await fetch(`${apiBase()}/token`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code }),
+        body: JSON.stringify({ code, redirect_uri: redirectUri }),
       });
-      authDiag = `token:${res.status}`;
+      setAuthDiag(`token:${res.status}`);
       if (!res.ok) return null;
       const { access_token: accessToken } = await res.json();
-      if (!accessToken) { authDiag = 'no-token'; return null; }
+      if (!accessToken) { setAuthDiag('no-token'); return null; }
       const auth = await sdk.commands.authenticate({ access_token: accessToken });
       const user = auth?.user ?? null;
       if (user) {
-        authDiag = `ok:${user.username ?? user.id}`;
+        setAuthDiag(`ok:${user.username ?? user.id}`);
         applyMyIdentity(user);
       } else {
-        authDiag = 'auth-no-user';
+        setAuthDiag('auth-no-user');
       }
       return user;
     })();
@@ -1429,10 +1452,20 @@ async function tryAuthenticate(sdk) {
       new Promise((resolve) => setTimeout(() => resolve(null), 120000)),
     ]);
   } catch (error) {
-    authDiag = `fail:${String(error?.message || error).slice(0, 50)}`;
+    setAuthDiag(`fail:${String(error?.message || error).slice(0, 50)}`);
     return null;
+  } finally {
+    authInFlight = false;
   }
 }
+  }
+}
+
+// Tombol login manual: authorize dari gesture klik lebih bisa diandalkan
+// daripada panggilan otomatis saat halaman dimuat.
+authBtnEl?.addEventListener('click', () => {
+  if (sdkInstance) tryAuthenticate(sdkInstance);
+});
 
 // Tombol landscape manual: paksa layout landscape (sidebar komentar) dan
 // coba fullscreen; gagal fullscreen (iframe dibatasi) tidak apa-apa.
