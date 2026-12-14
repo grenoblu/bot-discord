@@ -57,6 +57,13 @@ export async function buildMainMenu(client, username) {
     `*▧ Memory Usage :* ${memoryUsagePercent()}%`,
     `*▧ NodeJS Version :* ${process.version}`,
     `*▧ Plugin :* ${pluginCount}`,
+    '',
+    '*⌜ List Menu ⌟*',
+    '',
+    ...GROUPS.map((g) => `• Menu ${g.title}`),
+    '',
+    `*Example :* /menu ${GROUPS[0].title.toLowerCase()}`,
+    `Cx Corps — ${footerYear()}`,
   ].join('\n');
 
   return new EmbedBuilder()
