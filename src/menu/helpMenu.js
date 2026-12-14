@@ -111,7 +111,7 @@ export const buildBackRow = async (client) => {
 export const GROUPS = [
   { title: 'Musik', names: ['play', 'skip', 'stop'] },
   { title: 'Nobar', names: ['nobar', 'nobarlatest', 'nobarsearch', 'nobarlist', 'nobarinfo', 'nobarstop'] },
-  { title: 'Info', names: ['ping', 'help', 'serverinfo', 'userinfo'] },
+  { title: 'Info', names: ['ping', 'menu', 'serverinfo', 'userinfo'] },
   { title: 'Media', names: ['rule34'] },
 ];
 
@@ -123,7 +123,7 @@ export function findGroupByName(name) {
 export function buildListEmbed() {
   const lines = ['*⌜ List Menu ⌟*', ''];
   for (const group of GROUPS) lines.push(`• Menu ${group.title}`);
-  lines.push('', `*Example :* /help ${GROUPS[0].title.toLowerCase()}`, `Cx Corps — ${footerYear()}`);
+  lines.push('', `*Example :* /menu ${GROUPS[0].title.toLowerCase()}`, `Cx Corps — ${footerYear()}`);
   return new EmbedBuilder()
     .setColor(0x5865f2)
     .setDescription(lines.join('\n'))
