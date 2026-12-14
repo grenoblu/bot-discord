@@ -46,23 +46,23 @@ function footerYear() {
 export async function buildMainMenu(client, username) {
   const pluginCount = client.commands?.size ?? 0;
   const description = [
-    'Cx Corps',
+    '**Cx Corps**',
     `Halo ${username}`,
     'Aku Adalah Cx Corps',
     '',
-    '⌜ System Info ⌟',
+    '**⌜ System Info ⌟**',
     '',
-    `▧ Uptime : ${formatUptime(process.uptime())}`,
-    `▧ OS : ${process.platform}`,
-    `▧ Memory Usage : ${memoryUsagePercent()}%`,
-    `▧ NodeJS Version : ${process.version}`,
-    `▧ Plugin : ${pluginCount}`,
+    `**▧ Uptime :** ${formatUptime(process.uptime())}`,
+    `**▧ OS :** ${process.platform}`,
+    `**▧ Memory Usage :** ${memoryUsagePercent()}%`,
+    `**▧ NodeJS Version :** ${process.version}`,
+    `**▧ Plugin :** ${pluginCount}`,
     '',
-    '⌜ List Menu ⌟',
+    '**⌜ List Menu ⌟**',
     '',
     ...GROUPS.map((g) => `• Menu ${g.title}`),
     '',
-    `Example : /menu ${GROUPS[0].title.toLowerCase()}`,
+    `**Example :** /menu ${GROUPS[0].title.toLowerCase()}`,
     `Cx Corps — ${footerYear()}`,
   ].join('\n');
 
@@ -134,9 +134,9 @@ export function findGroupByName(name) {
 }
 
 export function buildListEmbed() {
-  const lines = ['*⌜ List Menu ⌟*', ''];
+  const lines = ['**⌜ List Menu ⌟**', ''];
   for (const group of GROUPS) lines.push(`• Menu ${group.title}`);
-  lines.push('', `*Example :* /menu ${GROUPS[0].title.toLowerCase()}`, `Cx Corps — ${footerYear()}`);
+  lines.push('', `**Example :** /menu ${GROUPS[0].title.toLowerCase()}`, `Cx Corps — ${footerYear()}`);
   return new EmbedBuilder()
     .setColor(0x5865f2)
     .setDescription(lines.join('\n'))
@@ -154,9 +154,9 @@ export async function buildListRows(client) {
 // Semua kategori beserta isi command-nya dalam satu embed — tujuan
 // langsung tombol Pilih Kategori Menu.
 export function buildAllCategoriesEmbed(client) {
-  const lines = ['*⌜ List Menu ⌟*', ''];
+  const lines = ['**⌜ List Menu ⌟**', ''];
   for (const group of GROUPS) {
-    lines.push(`*⌜ Menu ${group.title} ⌟*`, '');
+    lines.push(`**⌜ Menu ${group.title} ⌟**`, '');
     for (const name of group.names) {
       const cmd = client.commands?.get(name);
       if (cmd) lines.push(`› /${cmd.data.name} — ${cmd.data.description}`);
