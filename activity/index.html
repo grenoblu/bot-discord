@@ -473,6 +473,10 @@ async function postState(force = false, skipBufferGuard = false) {
   // menarik semua peserta loncat/pause sendiri. Pengecualian: gesture
   // pengguna yang baru saja terjadi, atau panggilan eksplisit loadVideo.
   if (!skipBufferGuard && !acted && (video.seeking || video.readyState < 3)) return;
+  // State paused tanpa gesture HANYA dikirim bila video benar-benar belum
+  // bisa diputar (autoplay diblokir) — bukan karena buffering/stall. Kalau
+  // paused dari stall ikut terposting, semua peserta ikut terjeda.
+  if (!skipBufferGuard && !acted && video.paused && video.readyState >= 3) return;
   // Pemosting otomatis menjadi writer/leader sinkron saat ini.
   currentWriterId = syncClientId;
   const payload = { videoUrl: currentUrl, fallbackUrl: currentFallbackUrl, writerId: syncClientId, playing: !video.paused && !video.ended, position: video.currentTime || 0 };
@@ -646,7 +650,10 @@ function applyState(state) {
   }
   if (!acted && !stale) {
     if (state.playing && video.paused && ready) tryPlay();
-    if (!state.playing && !video.paused && ready) video.pause();
+    // Pause remote TIDAK diterapkan: state paused bisa berasal dari stall
+    // salah satu client lama, sedangkan hls.js yang buffering sendiri
+    // sudah menahan playback tanpa perlu kita pause paksa. Hanya stopped
+    // (ditangani di atas) yang boleh menghentikan video.
   }
 }
 
