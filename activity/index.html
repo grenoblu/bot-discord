@@ -1023,18 +1023,24 @@ async function poll() {
     const res = await fetch(`${apiBase()}/nobar?room=${encodeURIComponent(r)}`, { cache: 'no-store' });
     if (!res.ok) return null;
     const data = await res.json();
-    return data.state ? { state: data.state, room: r } : null;
+    // data.state bisa null tapi komentar tetap ikut (room tanpa state).
+    const entry = { state: data.state ?? null, room: r, comments: Array.isArray(data.comments) ? data.comments : [] };
+    return entry.state || entry.comments.length ? entry : null;
   }));
   let best = null;
+  const piggybacked = [];
   for (const item of results) {
     if (item.status !== 'fulfilled' || !item.value) continue;
     const cand = item.value;
+    piggybacked.push(...cand.comments);
+    if (!cand.state) continue;
     if (!best) { best = cand; continue; }
     const a = Number(cand.state.updatedAt) || 0;
     const b = Number(best.state.updatedAt) || 0;
     // Saat timestamp sama (state lama tanpa updatedAt), stopped menang.
     if (a > b || (a === b && cand.state.stopped && !best.state.stopped)) best = cand;
   }
+  if (piggybacked.length) ingestComments(piggybacked);
   if (best) {
     bestRoom = best.room;
     applyState(best.state);
@@ -1190,27 +1196,13 @@ async function sendComment(rawText) {
   pollComments();
 }
 
-async function pollComments() {
-  // Baca dari SEMUA kandidat room lalu gabung (dedupe per cid): state
-  // komentar Vercel per instance bisa berbeda-beda isinya, jadi makin
-  // banyak room yang dicek makin cepat komentar orang lain terlihat.
-  // Selalu after=0: seq antar-instance tidak sebanding — komentar yang
-  // di satu instance seq-nya kecil akan tersaring permanen bila
-  // menyertakan seq dari instance lain. Dedupe cid yang menyaring.
-  const targets = rooms.length ? rooms : (room ? [room] : []);
-  if (!targets.length) return;
+function ingestComments(list) {
+  if (!Array.isArray(list) || !list.length) return;
   const fresh = [];
-  for (const targetRoom of targets) {
-    try {
-      const res = await fetch(`${apiBase()}/nobar?room=${encodeURIComponent(targetRoom)}&comments=1&after=0`, { cache: 'no-store' });
-      if (!res.ok) continue;
-      const data = await res.json();
-      for (const c of Array.isArray(data.comments) ? data.comments : []) {
-        if (seenCommentIds.has(c.id)) continue;
-        seenCommentIds.add(c.id);
-        fresh.push(c);
-      }
-    } catch { /* abaikan gagal poll room ini */ }
+  for (const c of list) {
+    if (!c?.id || seenCommentIds.has(c.id)) continue;
+    seenCommentIds.add(c.id);
+    fresh.push(c);
   }
   if (!fresh.length) return;
   fresh.sort((a, b) => (a.ts || 0) - (b.ts || 0));
@@ -1221,6 +1213,28 @@ async function pollComments() {
   }
   commentsReady = true;
   if (wasNear) scrollCommentsBottom();
+}
+
+async function pollComments() {
+  // Baca dari SEMUA kandidat room lalu gabung (dedupe per cid): state
+  // komentar Vercel per instance bisa berbeda-beda isinya, jadi makin
+  // banyak room yang dicek makin cepat komentar orang lain terlihat.
+  // Selalu after=0: seq antar-instance tidak sebanding — komentar yang
+  // di satu instance seq-nya kecil akan tersaring permanen bila
+  // menyertakan seq dari instance lain. Dedupe cid yang menyaring.
+  // (Poll state juga mengangkut komentar terakhir — see poll().)
+  const targets = rooms.length ? rooms : (room ? [room] : []);
+  if (!targets.length) return;
+  const collected = [];
+  for (const targetRoom of targets) {
+    try {
+      const res = await fetch(`${apiBase()}/nobar?room=${encodeURIComponent(targetRoom)}&comments=1&after=0`, { cache: 'no-store' });
+      if (!res.ok) continue;
+      const data = await res.json();
+      if (Array.isArray(data.comments)) collected.push(...data.comments);
+    } catch { /* abaikan gagal poll room ini */ }
+  }
+  ingestComments(collected);
 }
 
 function startSync() {

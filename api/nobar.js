@@ -111,13 +111,17 @@ export default function handler(req, res) {
       const after = Math.max(0, Math.floor(Number(params.get('after')) || 0));
       return res.status(200).json({ comments: listComments(room, after) });
     }
+    // Komentar terakhir ikut di respons state biasa: poll state adalah
+    // jalur yang terbukti jalan di semua client (termasuk lewat proxy
+    // Discord), jadi komentar menumpang di sana — dedupe per cid di client.
+    const recentComments = listComments(room, 0).slice(-30);
     const s = rooms.get(room);
-    if (!s) return res.status(200).json({ state: null });
+    if (!s) return res.status(200).json({ state: null, comments: recentComments });
     // Ekstrapolasi posisi dibatasi 20 detik: bila writer hilang, posisi
     // harapan tidak lari maju tanpa batas ("maju sendiri").
     const elapsedSec = s.playing ? Math.min((Date.now() - s.updatedAt) / 1000, 20) : 0;
     const expectedPosition = s.position + elapsedSec;
-    return res.status(200).json({ state: { ...s, expectedPosition } });
+    return res.status(200).json({ state: { ...s, expectedPosition }, comments: recentComments });
   }
 
   if (req.method === 'POST') {
