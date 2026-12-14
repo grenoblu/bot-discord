@@ -35,7 +35,7 @@
     color: var(--text);
     -webkit-font-smoothing: antialiased;
   }
-  main { max-width: 880px; margin: 0 auto; padding: 18px 16px 48px; }
+  main { max-width: 1440px; margin: 0 auto; padding: 18px 16px 48px; }
 
   /* ---------- header ---------- */
   header {
@@ -89,15 +89,15 @@
 
   /* ---------- stage ---------- */
   /* Ukuran akhir player dihitung JS dari rasio video aslinya
-     (fitPlayer): kotak player selalu pas dengan gambar video,
-     dibatasi lebar container dan tinggi 70vh. CSS di sini hanya
-     tampilan placeholder sebelum metadata pertama terbaca. */
+     (fitPlayer): kotak player selalu pas dengan gambar video dan
+     digedein maksimal — selebar container (sampai 1440px) dan
+     setinggi sisa viewport. CSS di sini hanya tampilan placeholder
+     sebelum metadata pertama terbaca. */
   .stage { position: relative; display: flex; justify-content: center; }
   video {
     width: 100%;
     height: auto;
     aspect-ratio: 16 / 9;
-    max-height: 70vh;
     display: block;
     background: #000;
     border: 1px solid var(--line);
@@ -436,15 +436,17 @@ async function tryPlay() {
 }
 
 function fitPlayer() {
-  // Ukuran kotak player = ukuran gambar video aslinya, diskalakan agar
-  // pas di lebar container TANPA melebihi tinggi maksimum 70vh viewport.
-  // Sebelum metadata terbaca / sesudah video dikosongkan, CSS placeholder
-  // (16:9 selebar container) yang dipakai.
+  // Ukuran kotak player = ukuran gambar video aslinya, digedein maksimal:
+  // selebar container dan setinggi sisa viewport di bawah posisi stage
+  // (disisakan ~120px untuk baris sinkron di bawah player agar tetap
+  // terlihat tanpa scroll). Sebelum metadata terbaca / sesudah video
+  // dikosongkan, CSS placeholder (16:9 selebar container) yang dipakai.
   const vw = video.videoWidth;
   const vh = video.videoHeight;
   if (!vw || !vh) return;
   const stageW = video.parentElement?.clientWidth || document.documentElement.clientWidth;
-  const maxH = Math.max(180, Math.round(window.innerHeight * 0.7));
+  const stageTop = video.parentElement?.getBoundingClientRect().top ?? 0;
+  const maxH = Math.max(240, Math.round(window.innerHeight - stageTop - 120));
   const scale = Math.min(stageW / vw, maxH / vh);
   video.style.width = `${Math.max(1, Math.floor(vw * scale))}px`;
   video.style.height = `${Math.max(1, Math.floor(vh * scale))}px`;
