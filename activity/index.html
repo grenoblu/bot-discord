@@ -317,6 +317,13 @@
     backdrop-filter: blur(6px); touch-action: manipulation;
   }
   .stage-btn.active { background: var(--accent); color: var(--accent-ink); }
+  .stage-btn-left { right: auto; left: 10px; }
+  video:fullscreen {
+    width: 100%; height: 100%; max-height: 100dvh;
+    border: none; border-radius: 0; background: #000;
+  }
+  .stage:fullscreen { background: #000; align-items: center; }
+  .stage:fullscreen video { max-height: 100dvh; }
   .me-row {
     display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
     font-size: 12px; color: var(--muted);
@@ -376,6 +383,7 @@
         <video id="player" controls muted playsinline preload="auto"></video>
         <button id="enableBtn" hidden>Klik untuk mulai nonton</button>
         <button id="landscapeBtn" class="stage-btn" type="button">⛶ Landscape</button>
+        <button id="fsBtn" class="stage-btn stage-btn-left" type="button">⛶ Layar Penuh</button>
         <div id="stoppedOverlay" class="stopped-overlay" hidden>
           <div class="stopped-card">
             <strong>Sesi dihentikan host</strong>
@@ -475,6 +483,7 @@ const commentSendBtn = document.getElementById('commentSend');
 const commentCountEl = document.getElementById('commentCount');
 const toastWrapEl = document.getElementById('toastWrap');
 const landscapeBtn = document.getElementById('landscapeBtn');
+const fsBtn = document.getElementById('fsBtn');
 const meNameInputEl = document.getElementById('meNameInput');
 const authBtnEl = document.getElementById('authBtn');
 const authDiagEl = document.getElementById('authDiag');
@@ -1543,6 +1552,31 @@ landscapeBtn?.addEventListener('click', async () => {
     }
   } catch { /* fullscreen opsional; kelas layout tetap berfungsi */ }
   setTimeout(fitPlayer, 350);
+});
+
+// Layar penuh khusus video (client-side): video dulu, lalu stage,
+// terakhir paksa landscape bila iframe menolak fullscreen.
+async function toggleVideoFullscreen() {
+  try {
+    if (document.fullscreenElement) {
+      await document.exitFullscreen();
+      return;
+    }
+    if (video.requestFullscreen) { await video.requestFullscreen(); return; }
+    if (video.webkitEnterFullscreen) { video.webkitEnterFullscreen(); return; }
+    throw new Error('fullscreen tidak tersedia');
+  } catch {
+    try {
+      await document.querySelector('.stage')?.requestFullscreen();
+    } catch {
+      if (!landscapeForced) landscapeBtn?.click();
+    }
+  }
+}
+fsBtn?.addEventListener('click', () => { toggleVideoFullscreen(); });
+video.addEventListener('dblclick', () => { toggleVideoFullscreen(); });
+document.addEventListener('fullscreenchange', () => {
+  if (fsBtn) fsBtn.textContent = document.fullscreenElement ? '✕ Keluar Layar Penuh' : '⛶ Layar Penuh';
 });
 
 async function initDiscord() {
