@@ -26,20 +26,35 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: 'server env incomplete: DISCORD_CLIENT_ID / DISCORD_CLIENT_SECRET belum diset di Vercel' });
   }
 
-  const response = await fetch('https://discord.com/api/oauth2/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
+  async function exchange(redirectUri) {
+    const params = {
       client_id: clientId,
       client_secret: clientSecret,
       grant_type: 'authorization_code',
       code,
-    }),
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok || !data.access_token) {
-    console.error('token exchange gagal:', response.status, JSON.stringify(data).slice(0, 200));
+    };
+    if (redirectUri) params.redirect_uri = redirectUri;
+    const response = await fetch('https://discord.com/api/oauth2/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams(params),
+    });
+    const data = await response.json().catch(() => ({}));
+    return { ok: response.ok && Boolean(data.access_token), status: response.status, data };
+  }
+
+  // Pola resmi (tutorial Discord): token exchange TANPA redirect_uri
+  // untuk code dari alur RPC embedded. Sebagian client/perilaku server
+  // baru tetap menuntut redirect_uri yang sama dengan yang terdaftar —
+  // bila Discord memintanya secara eksplisit, ulangi sekali dengan
+  // redirect placeholder resmi (https://127.0.0.1).
+  let attempt = await exchange();
+  if (!attempt.ok && /redirect_uri/i.test(attempt.data?.error_description ?? attempt.data?.message ?? '')) {
+    attempt = await exchange('https://127.0.0.1');
+  }
+  if (!attempt.ok) {
+    console.error('token exchange gagal:', attempt.status, JSON.stringify(attempt.data).slice(0, 200));
     return res.status(502).json({ error: 'token exchange failed' });
   }
-  return res.status(200).json({ access_token: data.access_token });
+  return res.status(200).json({ access_token: attempt.data.access_token });
 }
