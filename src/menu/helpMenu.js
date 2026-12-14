@@ -194,6 +194,8 @@ export async function buildCategoryRows(client) {
 
 export async function handleMenuButton(interaction) {
   const client = interaction.client;
+  // Log diagnostik: membuktikan instance ini yang menjawab klik menu/back.
+  console.log(`[menu-button] ${interaction.customId} oleh ${interaction.user.username} di ${interaction.channelId ?? '-'}`);
   // Pilihan kategori dari select menu (dropdown List Menu).
   if (interaction.isStringSelectMenu?.()) {
     const index = Number(interaction.values?.[0]);
