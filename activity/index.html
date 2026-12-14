@@ -324,6 +324,18 @@
   }
   .stage:fullscreen { background: #000; align-items: center; }
   .stage:fullscreen video { max-height: 100dvh; }
+  /* Layar penuh semu (selalu berhasil walau iframe menolak Fullscreen
+     API): stage fixed menutupi seluruh viewport. */
+  body.video-fullscreen .stage {
+    position: fixed; inset: 0; z-index: 80;
+    background: #000; align-items: center;
+  }
+  body.video-fullscreen video {
+    width: 100vw !important; height: 100dvh !important;
+    max-height: none !important;
+    border: none; border-radius: 0;
+  }
+  body.video-fullscreen .stage-btn { z-index: 81; }
   .me-row {
     display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
     font-size: 12px; color: var(--muted);
@@ -1554,30 +1566,18 @@ landscapeBtn?.addEventListener('click', async () => {
   setTimeout(fitPlayer, 350);
 });
 
-// Layar penuh khusus video (client-side): video dulu, lalu stage,
-// terakhir paksa landscape bila iframe menolak fullscreen.
-async function toggleVideoFullscreen() {
-  try {
-    if (document.fullscreenElement) {
-      await document.exitFullscreen();
-      return;
-    }
-    if (video.requestFullscreen) { await video.requestFullscreen(); return; }
-    if (video.webkitEnterFullscreen) { video.webkitEnterFullscreen(); return; }
-    throw new Error('fullscreen tidak tersedia');
-  } catch {
-    try {
-      await document.querySelector('.stage')?.requestFullscreen();
-    } catch {
-      if (!landscapeForced) landscapeBtn?.click();
-    }
-  }
+// Layar penuh khusus video: stage fixed memenuhi seluruh viewport
+// (selalu berhasil di dalam iframe Discord yang sering menolak
+// Fullscreen API). Klik lagi untuk keluar.
+let videoFullscreen = false;
+function toggleVideoFullscreen() {
+  videoFullscreen = !videoFullscreen;
+  document.body.classList.toggle('video-fullscreen', videoFullscreen);
+  if (fsBtn) fsBtn.textContent = videoFullscreen ? '✕ Keluar Layar Penuh' : '⛶ Layar Penuh';
+  if (!videoFullscreen) setTimeout(fitPlayer, 60);
 }
 fsBtn?.addEventListener('click', () => { toggleVideoFullscreen(); });
 video.addEventListener('dblclick', () => { toggleVideoFullscreen(); });
-document.addEventListener('fullscreenchange', () => {
-  if (fsBtn) fsBtn.textContent = document.fullscreenElement ? '✕ Keluar Layar Penuh' : '⛶ Layar Penuh';
-});
 
 async function initDiscord() {
   if (!DiscordSDK) throw new Error('SDK tidak termuat (CDN diblokir?)');
