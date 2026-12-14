@@ -347,6 +347,11 @@ const syncClientId = globalThis.crypto?.randomUUID
   : `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
 let currentWriterId = null;
 let lastStateUpdatedAt = 0;
+// Apakah frame ini sudah pernah memutar sesi (state non-stopped ber-video).
+// State `stopped` di room bersama (guild/channel) bisa berasal dari sesi
+// SEBELUMNYA yang sudah lama dihentikan; Activity yang baru dibuka tidak
+// boleh langsung ditutup olehnya.
+let sawActiveSession = false;
 let lastUserGestureAt = 0;
 function userActedRecently() {
   return Date.now() - lastUserGestureAt < 2000;
@@ -548,6 +553,14 @@ function suppressPostBriefly() {
 function applyState(state) {
   if (!state) return;
   if (state.stopped) {
+    // Activity yang baru dibuka bisa mewarisi state `stopped` dari sesi
+    // SEBELUMNYA di room yang sama (state bertahan 6 jam di backend).
+    // Abaikan sampai frame ini pernah memutar sesi aktif; sesi baru yang
+    // di-seed bot akan menimpa state lama itu.
+    if (!sawActiveSession) {
+      updateDebug('stopped-abaikan');
+      return;
+    }
     // /nobarstop dari bot: hentikan sesi ini di semua peserta.
     // Video dibersihkan (bukan cuma pause) dan overlay berhenti
     // ditampilkan; frame ditutup lewat SDK bila bisa, kalau tidak
@@ -592,6 +605,7 @@ function applyState(state) {
   }
   currentWriterId = typeof state.writerId === 'string' && state.writerId ? state.writerId : null;
   lastStateUpdatedAt = Number.isFinite(state.updatedAt) ? state.updatedAt : 0;
+  sawActiveSession = true;
   // Anchor basi (leader hilang >20 detik): jangan kejar ekstrapolasi
   // server-nya — posisi dibekukan di titik terakhir yang diketahui.
   const stale = Boolean(state.playing && lastStateUpdatedAt && Date.now() - lastStateUpdatedAt > 20000);
@@ -639,28 +653,29 @@ function applyState(state) {
 async function poll() {
   const targets = rooms.length ? rooms : (room ? [room] : []);
   if (!targets.length) return;
-  // Cek SEMUA kandidat room, bukan berhenti di yang pertama punya state:
-  // state stopped di room mana pun harus menang atas state playing basi
-  // di room lain (mis. room guild yang ikut tertimpa postState peserta).
-  let firstState = null;
-  let firstRoom = null;
-  for (const r of targets) {
-    try {
-      const res = await fetch(`${apiBase()}/nobar?room=${encodeURIComponent(r)}`, { cache: 'no-store' });
-      if (!res.ok) continue;
-      const data = await res.json();
-      if (!data.state) continue;
-      if (data.state.stopped) {
-        applyState(data.state);
-        updateDebug(`stopped@${r.slice(0, 10)}`);
-        return;
-      }
-      if (!firstState) { firstState = data.state; firstRoom = r; }
-    } catch { /* abaikan gagal poll room ini, coba kandidat berikutnya */ }
+  // Ambil SEMUA kandidat room secara paralel, lalu pakai state TERBARU
+  // (updatedAt) yang menang. Room bersama (guild/channel) bisa menyimpan
+  // state stopped dari sesi lama; memprioritaskan stopped apa pun yang
+  // ditemukan lebih dulu akan menutup sesi baru yang sehat.
+  const results = await Promise.allSettled(targets.map(async (r) => {
+    const res = await fetch(`${apiBase()}/nobar?room=${encodeURIComponent(r)}`, { cache: 'no-store' });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data.state ? { state: data.state, room: r } : null;
+  }));
+  let best = null;
+  for (const item of results) {
+    if (item.status !== 'fulfilled' || !item.value) continue;
+    const cand = item.value;
+    if (!best) { best = cand; continue; }
+    const a = Number(cand.state.updatedAt) || 0;
+    const b = Number(best.state.updatedAt) || 0;
+    // Saat timestamp sama (state lama tanpa updatedAt), stopped menang.
+    if (a > b || (a === b && cand.state.stopped && !best.state.stopped)) best = cand;
   }
-  if (firstState) {
-    applyState(firstState);
-    updateDebug(`state@${firstRoom.slice(0, 10)}`);
+  if (best) {
+    applyState(best.state);
+    updateDebug(`${best.state.stopped ? 'stopped' : 'state'}@${best.room.slice(0, 10)}`);
   }
 }
 
