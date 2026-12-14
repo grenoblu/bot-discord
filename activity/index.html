@@ -1186,6 +1186,8 @@ async function sendComment(rawText) {
       body: JSON.stringify({ action: 'comment', room: r, name: myName, text, cid, writerId: syncClientId, authorId: myUserId, avatar: myAvatarHash }),
     }).catch(() => {}),
   ));
+  // Segarkan bacaan segera (perangkat lain keburu membaca dari poll berikutnya).
+  pollComments();
 }
 
 async function pollComments() {
@@ -1226,7 +1228,7 @@ function startSync() {
   poll();
   setInterval(poll, 1500);
   pollComments();
-  setInterval(pollComments, 2500);
+  setInterval(pollComments, 1500);
   setInterval(() => { refreshParticipants(); }, 15000);
   // Posting posisi berkala HANYA oleh leader sinkron (writer state
   // terakhir), atau takeover oleh client yang sedang memutar bila
