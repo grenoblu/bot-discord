@@ -48,7 +48,7 @@ import {
 import { stopNobarSession } from './stop.js';
 
 const VIEW_SIZE = 8;
-const TOKEN_TTL_MS = 15 * 60 * 1000;
+const TOKEN_TTL_MS = 60 * 60 * 1000;
 
 // State katalog per pesan (token di customId):
 // { ownerId, guildId, mode, type, query, limit, apiPage, viewIndex,
