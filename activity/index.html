@@ -359,6 +359,9 @@ let lastStateUpdatedAt = 0;
 // serverless Vercel yang basi (updatedAt lebih lama) tidak boleh menarik
 // posisi kembali.
 let lastStateVersion = 0;
+// Error hls.js terakhir + jumlahnya, ditampilkan di panel Diagnostik.
+let lastHlsError = '';
+let hlsErrorCount = 0;
 // Seek manual pengguna bersifat otoritatif: sampai batas waktu ini, poll
 // tidak boleh menarik posisi balik ke anchor remote (mis. user mundur ke
 // 0:00 tapi remote masih ekstrapolasi 52:50). Selama jendela ini client
@@ -461,16 +464,64 @@ function attachSource(url, startAt = 0) {
       maxBufferLength: 60,
       maxMaxBufferLength: 120,
       backBufferLength: 30,
+      // ESM tanpa workerPath tidak memakai worker (dokumen hls.js);
+      // di WebView Android worker ESM bisa gagal init, jadi sengaja
+      // dimatikan supaya demuxing jalan di main thread.
+      enableWorker: false,
+      // Jaringan peserta bisa lambat dan proxy upstream LK21 sesekali
+      // menjawab lambat: batas TTFB dinaikkan dan retry diperlonggar
+      // mengikuti pola LoadPolicy di dokumen hls.js.
+      fragLoadPolicy: {
+        default: {
+          maxTimeToFirstByteMs: 15000,
+          maxLoadTimeMs: 120000,
+          timeoutRetry: { maxNumRetry: 4, retryDelayMs: 0, maxRetryDelayMs: 0 },
+          errorRetry: { maxNumRetry: 6, retryDelayMs: 1000, maxRetryDelayMs: 8000 },
+        },
+      },
+      playlistLoadPolicy: {
+        default: {
+          maxTimeToFirstByteMs: 15000,
+          maxLoadTimeMs: 30000,
+          timeoutRetry: { maxNumRetry: 4, retryDelayMs: 0, maxRetryDelayMs: 0 },
+          errorRetry: { maxNumRetry: 4, retryDelayMs: 1000, maxRetryDelayMs: 8000 },
+        },
+      },
+      manifestLoadPolicy: {
+        default: {
+          maxTimeToFirstByteMs: 15000,
+          maxLoadTimeMs: 30000,
+          timeoutRetry: { maxNumRetry: 4, retryDelayMs: 0, maxRetryDelayMs: 0 },
+          errorRetry: { maxNumRetry: 4, retryDelayMs: 1000, maxRetryDelayMs: 8000 },
+        },
+      },
       ...(start > 0 ? { startPosition: start } : {}),
     });
     hlsPlayer = hls;
+    // Rate-limit recovery media (pola sampel dokumen hls.js): recoverMediaError
+    // berulang terlalu cepat justru bisa membuat loop loading.
+    let lastMediaRecoveryAt = 0;
+    let networkRecoveryCount = 0;
     hls.on(HlsLib.Events.ERROR, (_event, data) => {
+      // Catat SEMUA error (fatal maupun tidak) untuk Diagnosis di layar:
+      // buffer stall yang berulang terlihat sebagai err bertambah terus.
+      hlsErrorCount += 1;
+      lastHlsError = `${data?.type ?? '?'}/${data?.details ?? '?'}${data?.response?.code ? `:${data.response.code}` : ''}`;
       if (!data?.fatal || hlsPlayer !== hls) return;
       console.warn('hls.js error fatal:', data.type, data.details);
-      // Gagal network/media biasanya sementara (segmen lambat): biarkan
-      // hls.js mencoba ulang sendiri dulu sebelum menyerah.
-      if (data.type === HlsLib.ErrorTypes.NETWORK_ERROR && !fallbackTried && hls.startLoad) {
+      // Recovery sesuai dokumen hls.js (Fatal Error Recovery):
+      // network -> startLoad ulang (maks 2x), media -> recoverMediaError
+      // (maks sekali per 5 detik), selain itu serahkan ke fallback.
+      if (data.type === HlsLib.ErrorTypes.NETWORK_ERROR && networkRecoveryCount < 2) {
+        networkRecoveryCount += 1;
         try { hls.startLoad(); return; } catch {}
+      }
+      if (data.type === HlsLib.ErrorTypes.MEDIA_ERROR && hls.recoverMediaError) {
+        const now = Date.now();
+        if (now - lastMediaRecoveryAt > 5000) {
+          lastMediaRecoveryAt = now;
+          try { hls.recoverMediaError(); return; } catch {}
+        }
       }
       if (tryFallback()) return;
       setSync('Playlist HLS gagal dimuat — klik Muat ulang untuk mencoba lagi', 'paused');
@@ -915,11 +966,22 @@ async function initDiscord() {
 
 // Garis debug: biar kelihatan di layar Android room mana yang dipoll dan
 // endpoint mana yang dipakai — kalau masih gagal, screenshot baris ini.
+// Status player ikut ditampilkan (buffer, error hls.js terakhir, jumlah
+// retry) supaya kegagalan di perangkat peserta bisa didiagnosis dari layar.
 const debugEl = document.getElementById('debug');
+function playerDebugLine() {
+  try {
+    const v = video;
+    const buf = v.buffered.length ? `${Math.round(v.buffered.start(0))}-${Math.round(v.buffered.end(v.buffered.length - 1))}` : '-';
+    return ` ply:${v.paused ? 'pause' : 'play'} rs:${v.readyState} t:${Math.round(v.currentTime)} buf:${buf} hls:${hlsPlayer ? 'on' : 'off'}${hlsErrorCount ? ` err${hlsErrorCount}:${lastHlsError}` : ''}`;
+  } catch {
+    return '';
+  }
+}
 function updateDebug(extra = '') {
   debugEl.textContent =
     `mode:${inDiscord ? 'discord' : (inDiscordHost() ? 'frame' : 'lokal')} ` +
-    `api:${apiBase()} rooms:${rooms.join('|') || '-'} ${extra}`;
+    `api:${apiBase()} rooms:${rooms.join('|') || '-'} ${extra}${playerDebugLine()}`;
 }
 
 try {
