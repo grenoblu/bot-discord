@@ -2,7 +2,8 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
     { "source": "/", "destination": "/activity/index.html" },
-    { "source": "/vendor/:file", "destination": "/activity/vendor/:file" }
+    { "source": "/vendor/:file", "destination": "/activity/vendor/:file" },
+    { "source": "/assets/:file", "destination": "/activity/assets/:file" }
   ],
   "functions": {
     "api/discord.js": {

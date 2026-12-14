@@ -37,6 +37,29 @@
   }
   main { max-width: 1440px; margin: 0 auto; padding: 18px 16px 48px; }
 
+  /* ---------- scenery pixel-art (integrasi asset baru ke UI lama) ----------
+     Background kota malam di belakang konten existing; para karakter +
+     kucing berjalan di strip bawah layar, di bawah panel (main z-2),
+     pointer-events none. Tidak mengubah layout/logic yang sudah ada. */
+  body::before {
+    content: ""; position: fixed; inset: 0; z-index: 0;
+    background: url('/assets/bg-city.png') center bottom / cover no-repeat #05070f;
+    image-rendering: pixelated;
+  }
+  body::after {
+    content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background: linear-gradient(180deg, rgba(5, 7, 15, 0.52), rgba(5, 7, 15, 0.18) 42%, rgba(5, 7, 15, 0.66));
+  }
+  main { position: relative; z-index: 2; }
+  .scenery {
+    position: fixed; left: 0; right: 0; bottom: 0; height: 118px;
+    z-index: 1; overflow: hidden; pointer-events: none;
+  }
+  .walker { position: absolute; bottom: 4px; left: 0; width: 62px; height: 92px; will-change: transform; }
+  .walker img { width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; display: block; }
+  .walker.flip img { transform: scaleX(-1); }
+  .walker.cat { width: 52px; height: 30px; bottom: 0; }
+
   /* ---------- header ---------- */
   header {
     display: flex;
@@ -473,6 +496,12 @@
     <div id="debug"></div>
   </details>
 </main>
+
+<div class="scenery" aria-hidden="true">
+  <div class="walker" id="char1"><img src="/assets/char1-a.png" alt="" /></div>
+  <div class="walker" id="char2"><img src="/assets/char2-a.png" alt="" /></div>
+  <div class="walker cat" id="cat"><img src="/assets/cat-a.png" alt="" /></div>
+</div>
 
 <script type="module">
 // SDK dan hls.js dimuat dari SALINAN LOKAL (activity/vendor/): CDN
@@ -1723,6 +1752,80 @@ for (const evt of ['pointermove', 'pointerdown', 'touchstart']) {
   video.parentElement?.addEventListener(evt, pokeStageUi, { passive: true });
 }
 pokeStageUi();
+
+// ---------- scenery pixel-art: dua karakter berjalan + kucing ----------
+// Kontrol memakai tombol lama: video playing = jalan, pause = berhenti
+// (idle). Berjalan bersama dari kiri ke kanan, berbalik di tepi area,
+// sesekali berhenti sebentar lalu jalan lagi; bobbing langkah pixel.
+const sceneryWalkers = [...document.querySelectorAll('.scenery .walker')].map((el, i) => ({
+  el,
+  img: el.querySelector('img'),
+  char: i === 2 ? 'cat' : `char${i + 1}`,
+  x: 60 + i * 56,
+  dir: 1,
+}));
+let sceneryWalking = true;
+let sceneryIdleUntil = 0;
+let sceneryFrame = false;
+let sceneryLastFrameAt = 0;
+let sceneryPrevT = 0;
+video.addEventListener('playing', () => { sceneryWalking = true; });
+video.addEventListener('pause', () => { sceneryWalking = false; });
+video.addEventListener('ended', () => { sceneryWalking = false; });
+const sceneryReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+function placeSceneryStatic() {
+  const W = window.innerWidth;
+  sceneryWalkers.forEach((wk, i) => {
+    wk.x = Math.round(W * (0.16 + i * 0.07));
+    wk.el.style.transform = `translateX(${wk.x}px)`;
+  });
+}
+
+function sceneryTick(t) {
+  const dt = Math.min(0.05, sceneryPrevT ? (t - sceneryPrevT) / 1000 : 0);
+  sceneryPrevT = t;
+  const W = window.innerWidth;
+  const walkingNow = sceneryWalking && t > sceneryIdleUntil;
+  if (sceneryWalking && walkingNow && Math.random() < dt * 0.055) {
+    sceneryIdleUntil = t + 1800 + Math.random() * 2200;
+  }
+  const [char1, char2, cat] = sceneryWalkers;
+  const moveWalker = (wk, speed, bobDivisor, bobAmp) => {
+    const widthPx = wk.char === 'cat' ? 52 : 62;
+    const maxX = Math.max(8, W - widthPx - 8);
+    if (walkingNow) {
+      wk.x += wk.dir * speed * dt;
+      if (wk.x >= maxX) { wk.x = maxX; wk.dir = -1; }
+      if (wk.x <= 8) { wk.x = 8; wk.dir = 1; }
+    }
+    wk.el.classList.toggle('flip', wk.dir < 0);
+    const bob = walkingNow
+      ? Math.abs(Math.sin(t / bobDivisor)) * bobAmp
+      : Math.sin(t / 700) * 0.8;
+    wk.el.style.transform = `translate(${Math.round(wk.x)}px, ${-bob}px)`;
+  };
+  if (char1) moveWalker(char1, 42, 110, 3);
+  if (char2 && char1) {
+    // Karakter kedua selalu di belakang karakter pertama searah jalan.
+    const widthPx = 62;
+    const maxX = Math.max(8, W - widthPx - 8);
+    char2.dir = char1.dir;
+    char2.x = Math.min(maxX, Math.max(8, char1.x - char1.dir * 56));
+    moveWalker(char2, 0, 130, 3);
+  }
+  if (cat) moveWalker(cat, 15, 280, 1);
+  if (walkingNow && t - sceneryLastFrameAt > 240) {
+    sceneryLastFrameAt = t;
+    sceneryFrame = !sceneryFrame;
+    for (const wk of sceneryWalkers) {
+      if (wk.img) wk.img.src = `/assets/${wk.char}-${sceneryFrame ? 'b' : 'a'}.png`;
+    }
+  }
+  requestAnimationFrame(sceneryTick);
+}
+if (sceneryReducedMotion) placeSceneryStatic();
+else requestAnimationFrame(sceneryTick);
 
 async function initDiscord() {
   if (!DiscordSDK) throw new Error('SDK tidak termuat (CDN diblokir?)');
