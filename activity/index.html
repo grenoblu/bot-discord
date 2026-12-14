@@ -88,10 +88,15 @@
   #participants:not(:empty)::before { content: "Peserta · "; color: var(--faint); }
 
   /* ---------- stage ---------- */
-  .stage { position: relative; }
+  /* Ukuran akhir player dihitung JS dari rasio video aslinya
+     (fitPlayer): kotak player selalu pas dengan gambar video,
+     dibatasi lebar container dan tinggi 70vh. CSS di sini hanya
+     tampilan placeholder sebelum metadata pertama terbaca. */
+  .stage { position: relative; display: flex; justify-content: center; }
   video {
     width: 100%;
     height: auto;
+    aspect-ratio: 16 / 9;
     max-height: 70vh;
     display: block;
     background: #000;
@@ -190,55 +195,6 @@
   .btn-ghost { background: transparent; color: var(--muted); border-color: var(--line); }
   .btn-ghost:hover { color: var(--text); border-color: #343943; }
 
-  /* ---------- results ---------- */
-  .results { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
-  .results:empty { margin-top: 0; }
-  .results-note { font-size: 13px; color: var(--muted); padding: 2px; }
-  .result-card {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    width: 100%;
-    text-align: left;
-    padding: 10px 12px;
-    border: 1px solid var(--line-soft);
-    border-radius: 9px;
-    background: var(--panel-2);
-    color: var(--text);
-    font-family: var(--sans);
-    cursor: pointer;
-    transition: border-color 0.12s ease, background 0.12s ease;
-  }
-  .result-card:hover { border-color: rgba(243, 182, 75, 0.35); background: #1e2128; }
-  .result-card:disabled { opacity: 0.45; cursor: default; }
-  .result-badge {
-    flex: none;
-    font-family: var(--mono);
-    font-size: 9px;
-    letter-spacing: 0.08em;
-    padding: 4px 6px;
-    border-radius: 5px;
-    border: 1px solid var(--line);
-    color: var(--muted);
-  }
-  .result-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
-  .result-title {
-    font-size: 13.5px;
-    font-weight: 550;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .result-meta {
-    font-family: var(--mono);
-    font-size: 10.5px;
-    color: var(--faint);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .result-chevron { flex: none; color: var(--faint); font-size: 16px; }
-
   /* ---------- diagnostics ---------- */
   .diagnostics { margin-top: 14px; border-top: 1px solid var(--line-soft); padding-top: 10px; }
   .diagnostics summary {
@@ -281,14 +237,9 @@
   </section>
   <div id="syncInfo" data-mode="idle">Belum ada video dipilih</div>
 
-  <section class="panel">
-    <span class="field-label">Film berlisensi terbuka — klik untuk putar bareng</span>
-    <div id="results" class="results"></div>
-  </section>
-
   <section class="panel panel-quiet">
     <div class="row">
-      <input id="urlInput" type="text" placeholder="URL video langsung (mp4 / webm)" />
+      <input id="urlInput" type="text" placeholder="URL video langsung (mp4 / webm / m3u8)" />
       <button id="urlBtn" class="btn-ghost">Putar</button>
     </div>
   </section>
@@ -332,7 +283,6 @@ const syncEl = document.getElementById('syncInfo');
 const participantsEl = document.getElementById('participants');
 const enableBtn = document.getElementById('enableBtn');
 const urlEl = document.getElementById('urlInput');
-const resultsEl = document.getElementById('results');
 
 const urlParams = new URLSearchParams(location.search);
 let room = urlParams.get('room');
@@ -485,14 +435,31 @@ async function tryPlay() {
   }
 }
 
-function stageAspect() {
-  // Ukuran player mengikuti rasio video aslinya (bukan 16:9 paksa) begitu
-  // metadata tersedia; sebelum itu tetap kotak hitam standar.
-  if (video.videoWidth && video.videoHeight) {
-    video.style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
-  }
+function fitPlayer() {
+  // Ukuran kotak player = ukuran gambar video aslinya, diskalakan agar
+  // pas di lebar container TANPA melebihi tinggi maksimum 70vh viewport.
+  // Sebelum metadata terbaca / sesudah video dikosongkan, CSS placeholder
+  // (16:9 selebar container) yang dipakai.
+  const vw = video.videoWidth;
+  const vh = video.videoHeight;
+  if (!vw || !vh) return;
+  const stageW = video.parentElement?.clientWidth || document.documentElement.clientWidth;
+  const maxH = Math.max(180, Math.round(window.innerHeight * 0.7));
+  const scale = Math.min(stageW / vw, maxH / vh);
+  video.style.width = `${Math.max(1, Math.floor(vw * scale))}px`;
+  video.style.height = `${Math.max(1, Math.floor(vh * scale))}px`;
+  video.style.aspectRatio = `${vw} / ${vh}`;
 }
-video.addEventListener('loadedmetadata', stageAspect);
+
+function resetPlayerSize() {
+  video.style.width = '';
+  video.style.height = '';
+  video.style.aspectRatio = '';
+}
+
+video.addEventListener('loadedmetadata', fitPlayer);
+window.addEventListener('resize', fitPlayer);
+window.addEventListener('orientationchange', () => setTimeout(fitPlayer, 300));
 
 function suppressPostBriefly() {
   applyingRemote = true;
@@ -523,6 +490,7 @@ function applyState(state) {
       currentFallbackUrl = '';
       fallbackTried = false;
       destroyHls();
+      resetPlayerSize();
       suppressPostBriefly();
       try { video.pause(); } catch {}
       video.removeAttribute('src');
@@ -530,7 +498,7 @@ function applyState(state) {
     }
     // Sesi LK21 dari bot membawa judul tanpa video: tampilkan judulnya
     // sebagai konteks sesi, bukan kotak kosong tanpa penjelasan.
-    setSync(state.title ? `Sesi: ${state.title} — klik film di bawah untuk mulai` : 'Belum ada video dipilih', 'idle');
+    setSync(state.title ? `Sesi: ${state.title} — tempel URL video di bawah untuk mulai` : 'Belum ada video dipilih', 'idle');
     return;
   }
   const expected = typeof state.expectedPosition === 'number' ? state.expectedPosition : state.position;
@@ -542,6 +510,7 @@ function applyState(state) {
     currentUrl = state.videoUrl;
     srcRetries = 0;
     fallbackTried = false;
+    resetPlayerSize();
     suppressPostBriefly();
     attachSource(state.videoUrl);
     video.load();
@@ -590,6 +559,7 @@ function loadVideo(url, autoplay = true, fallbackUrl = '') {
   srcRetries = 0;
   // Pilihan user menang atas state remote yang basi selama window ini.
   localOverrideUntil = Date.now() + 8000;
+  resetPlayerSize();
   suppressPostBriefly();
   attachSource(url);
   video.load();
@@ -654,70 +624,6 @@ enableBtn.addEventListener('click', async () => {
     enableBtn.hidden = true;
   }
 });
-
-function resultCard(item, media) {
-  const btn = document.createElement('button');
-  btn.className = 'result-card';
-  btn.disabled = !media;
-
-  const badge = document.createElement('span');
-  badge.className = 'result-badge';
-  badge.textContent = item.type?.startsWith('video') ? 'MP4' : 'IMG';
-
-  const body = document.createElement('span');
-  body.className = 'result-body';
-  const title = document.createElement('span');
-  title.className = 'result-title';
-  title.textContent = item.title || media || 'tanpa judul';
-  const meta = document.createElement('span');
-  meta.className = 'result-meta';
-  meta.textContent = [item.category, item.views_count].filter(Boolean).join(' · ') || 'Lisensi terbuka';
-  body.append(title, meta);
-
-  const chevron = document.createElement('span');
-  chevron.className = 'result-chevron';
-  chevron.textContent = '›';
-
-  btn.append(badge, body, chevron);
-  btn.addEventListener('click', () => loadVideo(media));
-  return btn;
-}
-
-// Film yang memang boleh diputar ulang/disebarluaskan: lisensi terbuka
-// (CC-BY) dan domain publik dari Internet Archive. Klik kartu -> video
-// dimuat dan state sinkronnya dikirim ke room seperti pilihan lain, jadi
-// semua peserta ikut memutar judul yang sama.
-const OPEN_MOVIES = [
-  {
-    title: 'Big Buck Bunny (2008)',
-    type: 'video/mp4',
-    category: 'Blender Foundation · CC-BY 3.0',
-    views_count: '720p · 62 MB',
-    url: 'https://archive.org/download/BigBuckBunny_124/Content/big_buck_bunny_720p_surround.mp4',
-  },
-  {
-    title: 'Elephants Dream (2006)',
-    type: 'video/mp4',
-    category: 'Blender Foundation · CC-BY 3.0',
-    views_count: '1024 · 68 MB',
-    url: 'https://archive.org/download/ElephantsDream/ed_1024.mp4',
-  },
-  {
-    title: 'Carnival of Souls (1962)',
-    type: 'video/mp4',
-    category: 'Domain publik',
-    views_count: '494 MB',
-    url: 'https://archive.org/download/CarnivalOfSouls/CarnivalOfSouls.mp4',
-  },
-];
-
-function renderOpenMovies() {
-  resultsEl.innerHTML = '';
-  for (const movie of OPEN_MOVIES) {
-    resultsEl.appendChild(resultCard(movie, movie.url));
-  }
-}
-renderOpenMovies();
 
 document.getElementById('urlBtn').addEventListener('click', () => loadVideo(urlEl.value.trim()));
 
