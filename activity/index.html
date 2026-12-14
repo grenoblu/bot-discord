@@ -5,42 +5,58 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=overlays-content" />
 <title>Cx Nobar</title>
 <style>
+  /* ============================================================
+     Cx Nobar · Midnight Cinema
+     Satu sistem desain: token → komponen → responsif.
+     Tanpa backdrop-filter (performa HP), tanpa lapisan override.
+     Hook JS yang dipertahankan: .layout.force-landscape, .active,
+     body.video-fullscreen, body.stage-ui-hidden, .comment(.mine,
+     .grouped, .is-pinned), .reactions-row, .reaction-chip(.mine),
+     .badge-host, .badge-you, .system-message, .toast(.leaving),
+     .pavatar(-fallback), .cavatar(-fallback), .comment-body,
+     .comment-meta, .reply-quote, .comment-actions.
+     ============================================================ */
   :root {
     color-scheme: dark;
-    --bg: #0b0c0f;
-    --panel: #14161b;
-    --panel-2: #1a1d23;
-    --line: #262a32;
-    --line-soft: #1f2229;
-    --text: #e9ebee;
-    --muted: #8b919c;
-    --faint: #5d636e;
-    --accent: #f3b64b;
-    --accent-soft: rgba(243, 182, 75, 0.12);
-    --accent-ink: #1c1405;
-    --ok: #57d38c;
-    --warn: #f3b64b;
-    --stop: #e5674f;
-    --mono: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
-    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --bg: #060810;
+    --ink: #f3f5fa;
+    --muted: rgba(235, 240, 250, 0.64);
+    --faint: rgba(235, 240, 250, 0.42);
+    --accent: #ffc24d;
+    --accent-ink: #241804;
+    --accent-soft: rgba(255, 194, 77, 0.14);
+    --accent-line: rgba(255, 194, 77, 0.38);
+    --surface: rgba(12, 15, 24, 0.74);
+    --surface-2: rgba(255, 255, 255, 0.05);
+    --hairline: rgba(255, 255, 255, 0.09);
+    --hairline-strong: rgba(255, 255, 255, 0.16);
+    --ok: #4ade80;
+    --warn: #fbbf24;
+    --stop: #f87171;
+    --shadow: 0 12px 32px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    --sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
   }
   * { box-sizing: border-box; }
-  html, body { min-height: 100%; background: var(--bg); }
+  html, body { min-height: 100%; }
   body {
     margin: 0;
+    background: var(--bg);
+    color: var(--ink);
     font-family: var(--sans);
-    background:
-      radial-gradient(1200px 500px at 50% -200px, rgba(243, 182, 75, 0.07), transparent 60%),
-      var(--bg);
-    color: var(--text);
+    font-size: 15px;
+    letter-spacing: -0.01em;
     -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    -webkit-tap-highlight-color: transparent;
   }
-  main { max-width: 1440px; margin: 0 auto; padding: 18px 16px 48px; }
+  ::selection { background: var(--accent-soft); }
+  button, input, select { font-family: inherit; }
+  button { -webkit-tap-highlight-color: transparent; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  [hidden] { display: none !important; }
 
-  /* ---------- scenery pixel-art (integrasi asset baru ke UI lama) ----------
-     Background kota malam di belakang konten existing; para karakter +
-     kucing berjalan di strip bawah layar, di bawah panel (main z-2),
-     pointer-events none. Tidak mengubah layout/logic yang sudah ada. */
+  /* ---------- scenery: kota malam pixel-art di belakang konten ---------- */
   body::before {
     content: ""; position: fixed; inset: 0; z-index: 0;
     background: url('/assets/bg-city.png') center bottom / cover no-repeat #05070f;
@@ -48,328 +64,454 @@
   }
   body::after {
     content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none;
-    background: linear-gradient(180deg, rgba(5, 7, 15, 0.52), rgba(5, 7, 15, 0.18) 42%, rgba(5, 7, 15, 0.66));
+    background:
+      radial-gradient(1200px 520px at 50% -220px, rgba(255, 194, 77, 0.06), transparent 62%),
+      linear-gradient(180deg, rgba(5, 7, 15, 0.58), rgba(5, 7, 15, 0.24) 42%, rgba(5, 7, 15, 0.72));
   }
-  main { position: relative; z-index: 2; }
+  main { position: relative; z-index: 2; max-width: 1440px; margin: 0 auto; padding: 14px 16px 40px; }
 
   /* ---------- header ---------- */
   header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
-    padding: 6px 0 16px;
-    border-bottom: 1px solid var(--line-soft);
-    margin-bottom: 16px;
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; flex-wrap: wrap;
+    padding: 6px 2px 14px;
+    margin-bottom: 14px;
+    border-bottom: 1px solid var(--hairline);
   }
-  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
   .brand-mark {
-    display: inline-grid;
-    place-items: center;
-    width: 30px; height: 30px;
-    border-radius: 7px;
+    display: inline-grid; place-items: center;
+    width: 30px; height: 30px; flex: none;
+    border-radius: 9px;
     background: var(--accent);
     color: var(--accent-ink);
-    font-weight: 800;
-    font-size: 12px;
-    letter-spacing: 0.06em;
+    font-size: 12px; font-weight: 800; letter-spacing: 0.06em;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
   }
   .brand-name {
-    font-size: 15px;
-    font-weight: 650;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
+    font-size: 14px; font-weight: 700;
+    letter-spacing: 0.16em; text-transform: uppercase;
+    white-space: nowrap;
   }
   .brand-tag {
     font-family: var(--mono);
-    font-size: 10px;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
+    font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase;
     color: var(--faint);
-    border-left: 1px solid var(--line);
+    border-left: 1px solid var(--hairline-strong);
     padding-left: 10px;
+    white-space: nowrap;
   }
-  .status-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-  #status {
-    font-size: 12px;
-    color: var(--muted);
-    padding: 4px 10px;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    background: var(--panel);
-  }
-  #participants { font-size: 12px; color: var(--faint); }
-  #participants:not(:empty)::before { content: "Peserta · "; color: var(--faint); }
+  .status-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+  #status { font-size: 12px; color: var(--muted); }
+  #participants { font-size: 12px; color: var(--faint); min-width: 0; }
+  #participants:not(:empty)::before { content: "Peserta · "; }
 
-  /* ---------- stage ---------- */
-  /* Ukuran akhir player dihitung JS dari rasio video aslinya
-     (fitPlayer): kotak player selalu pas dengan gambar video dan
-     digedein maksimal — selebar container (sampai 1440px) dan
-     setinggi sisa viewport. CSS di sini hanya tampilan placeholder
-     sebelum metadata pertama terbaca. */
-  .stage { position: relative; display: flex; justify-content: center; }
+  /* ---------- stage / player ---------- */
+  .stage { position: relative; display: flex; justify-content: center; width: 100%; }
   video {
-    width: 100%;
-    height: auto;
-    aspect-ratio: 16 / 9;
     display: block;
+    width: 100%; height: auto;
+    aspect-ratio: 16 / 9;
     background: #000;
-    border: 1px solid var(--line);
-    border-radius: 10px;
+    border: 1px solid var(--hairline);
+    border-radius: 18px;
     object-fit: contain;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
   }
   #enableBtn {
-    position: absolute;
-    inset: 0;
-    margin: auto;
-    width: max-content;
-    height: max-content;
+    position: absolute; inset: 0; margin: auto;
+    width: max-content; height: max-content;
     padding: 13px 22px;
-    border: 1px solid rgba(243, 182, 75, 0.4);
-    border-radius: 999px;
-    background: rgba(20, 22, 27, 0.82);
-    color: var(--accent);
-    font-size: 14px;
-    font-weight: 600;
-    letter-spacing: 0.02em;
-    cursor: pointer;
-    backdrop-filter: blur(6px);
-    touch-action: manipulation;
-    z-index: 10;
+    border: none; border-radius: 999px;
+    background: var(--accent); color: var(--accent-ink);
+    font-size: 14px; font-weight: 700; letter-spacing: 0.01em;
+    cursor: pointer; touch-action: manipulation; z-index: 10;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.4);
   }
-  #enableBtn:hover { background: rgba(28, 31, 38, 0.92); }
+  #enableBtn:hover { filter: brightness(1.06); }
+  #enableBtn:active { transform: scale(0.97); }
 
   /* ---------- stopped overlay ---------- */
   .stopped-overlay {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    position: absolute; inset: 0; z-index: 11;
+    display: flex; align-items: center; justify-content: center;
     padding: 16px;
-    background: rgba(5, 6, 8, 0.78);
-    border-radius: 10px;
-    z-index: 11;
+    background: rgba(4, 6, 12, 0.80);
+    border-radius: 18px;
   }
   .stopped-card {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 8px;
+    display: flex; flex-direction: column; align-items: center; gap: 10px;
+    max-width: 340px; padding: 22px 20px;
     text-align: center;
-    max-width: 320px;
+    background: rgba(16, 19, 30, 0.94);
+    border: 1px solid var(--hairline-strong);
+    border-radius: 20px;
+    box-shadow: var(--shadow);
   }
-  .stopped-card strong { font-size: 16px; color: var(--stop); }
-  .stopped-card span { font-size: 13px; color: var(--muted); line-height: 1.5; }
+  .stopped-card strong { font-size: 16px; color: var(--ink); }
+  .stopped-card span { font-size: 13px; color: var(--muted); line-height: 1.55; }
   .stopped-card button { pointer-events: auto; touch-action: manipulation; position: relative; z-index: 2; }
 
   /* ---------- sync ticker ---------- */
   #syncInfo {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 10px 2px 18px;
-    font-family: var(--mono);
-    font-size: 12px;
-    color: var(--muted);
+    display: flex; align-items: center; gap: 8px;
+    padding: 10px 2px 14px;
+    font-size: 12.5px; color: var(--muted);
+    min-height: 38px;
   }
   #syncInfo::before {
-    content: "";
-    width: 7px; height: 7px;
+    content: ""; width: 7px; height: 7px; flex: none;
     border-radius: 50%;
     background: var(--faint);
-    flex: none;
   }
-  #syncInfo[data-mode="playing"]::before { background: var(--ok); box-shadow: 0 0 0 3px rgba(87, 211, 140, 0.15); }
+  #syncInfo[data-mode="playing"]::before { background: var(--ok); box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.16); }
   #syncInfo[data-mode="paused"]::before { background: var(--warn); }
   #syncInfo[data-mode="stopped"]::before { background: var(--stop); }
 
   /* ---------- panels ---------- */
   .panel {
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    background: var(--panel);
-    padding: 14px;
     margin-bottom: 12px;
+    padding: 14px;
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-radius: 18px;
+    box-shadow: var(--shadow);
   }
-  .panel-quiet { background: transparent; border-style: dashed; }
+  .panel-quiet { box-shadow: none; background: rgba(12, 15, 24, 0.62); }
   .field-label {
     display: block;
-    font-family: var(--mono);
-    font-size: 10px;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: var(--faint);
     margin: 0 0 8px 2px;
+    font-family: var(--mono);
+    font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase;
+    color: var(--faint);
   }
   .row { display: flex; gap: 8px; flex-wrap: wrap; }
   input[type="text"] {
-    flex: 1;
-    min-width: 180px;
-    padding: 10px 12px;
-    border-radius: 8px;
-    border: 1px solid var(--line);
-    background: var(--bg);
-    color: var(--text);
-    font-size: 14px;
-    font-family: var(--sans);
+    flex: 1; min-width: 160px;
+    padding: 11px 14px;
+    border-radius: 12px;
+    border: 1px solid var(--hairline-strong);
+    background: rgba(0, 0, 0, 0.34);
+    color: var(--ink);
+    font-size: 16px;
     outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
   }
   input[type="text"]::placeholder { color: var(--faint); }
-  input[type="text"]:focus { border-color: rgba(243, 182, 75, 0.55); box-shadow: 0 0 0 3px var(--accent-soft); }
+  input[type="text"]:focus {
+    border-color: var(--accent-line);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
   .btn-primary, .btn-ghost {
     padding: 10px 16px;
-    border-radius: 8px;
-    font-size: 13px;
-    font-weight: 650;
-    letter-spacing: 0.02em;
-    cursor: pointer;
+    border-radius: 999px;
     border: 1px solid transparent;
-    transition: filter 0.12s ease, background 0.12s ease;
+    font-size: 13px; font-weight: 700; letter-spacing: 0.01em;
+    cursor: pointer; touch-action: manipulation;
+    transition: transform 0.12s ease, background 0.12s ease, filter 0.12s ease;
   }
-  .btn-primary { background: var(--accent); color: var(--accent-ink); }
-  .btn-primary:hover { filter: brightness(1.08); }
-  .btn-primary:disabled { opacity: 0.55; cursor: default; }
-  .btn-ghost { background: transparent; color: var(--muted); border-color: var(--line); }
-  .btn-ghost:hover { color: var(--text); border-color: #343943; }
+  .btn-primary {
+    background: var(--accent); color: var(--accent-ink);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  }
+  .btn-primary:hover { filter: brightness(1.06); }
+  .btn-primary:disabled { opacity: 0.4; cursor: default; filter: none; box-shadow: none; }
+  .btn-ghost {
+    background: var(--surface-2);
+    border-color: var(--hairline-strong);
+    color: var(--ink);
+  }
+  .btn-ghost:hover { background: rgba(255, 255, 255, 0.10); }
+  .btn-primary:active, .btn-ghost:active, .quick-row button:active,
+  .stage-btn:active, .reaction-chip:active, .emoji-toggle:active { transform: scale(0.96); }
 
-  /* ---------- layout + komentar ---------- */
+  /* ---------- layout ---------- */
   .layout { display: flex; flex-direction: column; gap: 12px; }
   .main-col { min-width: 0; flex: 1 1 auto; }
-  .comments-col { display: flex; flex-direction: column; gap: 10px; margin-bottom: 0; }
-  .comments-head {
-    display: flex; align-items: center; gap: 8px;
-    font-family: var(--mono); font-size: 11px; letter-spacing: 0.1em;
-    text-transform: uppercase; color: var(--muted);
+
+  /* ---------- live chat ---------- */
+  .comments-col {
+    position: relative;
+    display: flex; flex-direction: column; gap: 8px;
+    margin-bottom: 0;
+    padding: 12px;
   }
-  .comment-count { color: var(--accent); }
-  /* Strip peserta: foto profil saja, ring emas = sedang menonton,
-     bisa digeser kiri-kanan bila banyak. */
+  .comments-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    font-size: 12px; font-weight: 700; letter-spacing: 0.02em;
+    color: var(--ink);
+  }
+  .comments-head > span:first-child { display: inline-flex; align-items: center; gap: 7px; }
+  .comments-head > span:first-child::before {
+    content: ""; width: 6px; height: 6px; border-radius: 50%;
+    background: var(--stop);
+    box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.14);
+  }
+  .comment-count {
+    font-family: var(--mono); font-size: 10.5px; font-weight: 600;
+    color: var(--muted);
+    background: var(--surface-2);
+    border: 1px solid var(--hairline);
+    border-radius: 999px;
+    padding: 2px 8px;
+  }
+  .comment-count:empty { display: none; }
+
+  /* strip peserta: avatar saja, bisa digeser */
   .avatar-strip {
     display: flex; gap: 8px; align-items: center;
     overflow-x: auto; overflow-y: hidden;
-    padding: 2px 2px 6px;
+    padding: 0 0 4px;
     scrollbar-width: none;
   }
   .avatar-strip::-webkit-scrollbar { display: none; }
-  .pavatar {
-    width: 40px; height: 40px; border-radius: 50%;
-    flex: none; object-fit: cover; background: var(--panel-2);
-    border: 2px solid var(--accent);
-    box-shadow: 0 0 0 2px rgba(243, 182, 75, 0.22);
+  .pavatar, .pavatar-fallback {
+    width: 30px; height: 30px; border-radius: 50%;
+    flex: none; object-fit: cover;
+    border: 1px solid var(--hairline-strong);
+    background: var(--surface-2);
   }
   .pavatar-fallback {
-    width: 40px; height: 40px; border-radius: 50%;
-    flex: none; display: grid; place-items: center;
-    background: var(--panel-2);
-    border: 2px solid var(--accent);
-    color: var(--accent); font-size: 15px; font-weight: 700;
-    text-transform: uppercase; user-select: none;
+    display: grid; place-items: center;
+    color: var(--accent);
+    font-size: 12px; font-weight: 700; text-transform: uppercase;
+    user-select: none;
   }
-  .comment-list {
-    display: flex; flex-direction: column; gap: 8px;
-    overflow-y: auto; max-height: 220px; padding-right: 2px;
-    scroll-behavior: smooth;
-  }
-  .comment {
-    display: flex; gap: 10px; align-items: flex-start;
-    background: var(--panel-2);
-    border: 1px solid var(--line-soft);
-    border-radius: 10px;
-    padding: 8px 10px;
-  }
-  .comment.mine { background: var(--accent-soft); border-color: rgba(243, 182, 75, 0.35); }
-  .cavatar {
-    width: 32px; height: 32px; border-radius: 50%;
-    flex: none; object-fit: cover; background: var(--panel);
-  }
-  .cavatar-fallback {
-    width: 32px; height: 32px; border-radius: 50%;
-    flex: none; display: grid; place-items: center;
-    background: var(--panel); border: 1px solid var(--line);
-    color: var(--accent); font-size: 13px; font-weight: 700;
-    text-transform: uppercase; user-select: none;
-  }
-  .comment-body { flex: 1; min-width: 0; }
-  .comment-meta { display: flex; align-items: baseline; gap: 8px; margin-bottom: 2px; }
-  .cname { font-size: 12px; font-weight: 700; }
-  .ctime { font-size: 10px; color: var(--faint); font-family: var(--mono); }
-  .ctext { font-size: 13px; line-height: 1.45; word-break: break-word; }
-  .comment-empty { font-size: 13px; color: var(--faint); padding: 6px 2px; }
-  .quick-row { display: flex; gap: 6px; flex-wrap: wrap; }
-  .quick-row button {
-    font-size: 17px; line-height: 1; padding: 7px 10px;
-    border-radius: 999px; border: 1px solid var(--line);
-    background: var(--panel-2); cursor: pointer; touch-action: manipulation;
-  }
-  .quick-row button:hover { border-color: var(--accent); }
-  .comment-input-row { margin-top: 2px; }
 
-  /* ---------- toast komentar baru ---------- */
-  #toastWrap {
-    position: fixed; top: 12px; right: 12px; z-index: 60;
-    display: flex; flex-direction: column; gap: 8px;
-    pointer-events: none; max-width: min(320px, 86vw);
+  .comment-list {
+    display: flex; flex-direction: column; gap: 1px;
+    min-height: 140px;
+    max-height: min(320px, 36dvh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-right: 2px;
+    scroll-behavior: auto;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
   }
-  .toast {
-    pointer-events: auto; cursor: pointer;
-    background: rgba(20, 22, 27, 0.95);
-    border: 1px solid rgba(243, 182, 75, 0.45);
-    border-radius: 12px; padding: 10px 12px;
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
-    animation: toast-in 0.28s ease both;
+  .comment-list::-webkit-scrollbar { width: 6px; }
+  .comment-list::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.18); border-radius: 999px; }
+  .comment {
+    position: relative;
+    display: flex; align-items: flex-start; gap: 9px;
+    padding: 6px 8px;
+    border-radius: 10px;
+    background: transparent;
+    animation: comment-in 0.16s ease both;
   }
-  .toast.leaving { opacity: 0; transform: translateY(-6px); transition: opacity 0.3s ease, transform 0.3s ease; }
-  .toast .tname { font-size: 12px; font-weight: 700; color: var(--accent); }
-  .toast .ttext { font-size: 13px; margin-top: 2px; word-break: break-word; }
-  @keyframes toast-in {
-    from { opacity: 0; transform: translateY(-10px) scale(0.97); }
+  .comment:hover { background: rgba(255, 255, 255, 0.045); }
+  .comment.mine { background: var(--accent-soft); }
+  .comment.mine:hover { background: rgba(255, 194, 77, 0.20); }
+  .comment.grouped { padding-top: 1px; padding-bottom: 1px; animation: none; }
+  .comment.grouped .comment-meta { display: none; }
+  .comment.grouped .cavatar, .comment.grouped .cavatar-fallback { visibility: hidden; }
+  .comment.is-pinned { box-shadow: inset 2px 0 0 var(--accent); }
+  @keyframes comment-in {
+    from { opacity: 0; transform: translateY(5px); }
     to { opacity: 1; transform: none; }
   }
 
-  /* ---------- landscape: video kiri, komentar kanan ---------- */
-  @media (orientation: landscape) {
-    .layout { flex-direction: row; align-items: flex-start; }
-    .comments-col {
-      flex: 0 0 300px;
-      position: sticky; top: 12px;
-      max-height: calc(100dvh - 24px);
-    }
-    .comment-list { flex: 1 1 auto; min-height: 120px; max-height: none; }
+  .cavatar, .cavatar-fallback {
+    width: 30px; height: 30px; border-radius: 50%;
+    flex: none; object-fit: cover;
+    background: var(--surface-2);
   }
-  /* Tombol landscape manual: kelas yang sama dengan media landscape. */
-  .layout.force-landscape { flex-direction: row; align-items: flex-start; }
-  .layout.force-landscape .comments-col {
-    flex: 0 0 300px;
-    position: sticky; top: 12px;
-    max-height: calc(100dvh - 24px);
+  .cavatar-fallback {
+    display: grid; place-items: center;
+    border: 1px solid var(--hairline-strong);
+    color: var(--accent);
+    font-size: 12px; font-weight: 700; text-transform: uppercase;
+    user-select: none;
   }
-  .layout.force-landscape .comment-list { flex: 1 1 auto; min-height: 120px; max-height: none; }
+  .comment-body { flex: 1; min-width: 0; }
+  .comment-meta { display: flex; align-items: baseline; gap: 6px; margin-bottom: 1px; min-width: 0; }
+  .cname { font-size: 12.5px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ctime {
+    font-family: var(--mono); font-size: 10px; color: var(--faint);
+    font-variant-numeric: tabular-nums; flex: none;
+  }
+  .ctext { font-size: 13.5px; line-height: 1.45; color: rgba(243, 245, 250, 0.94); word-break: break-word; }
+  .comment-empty { font-size: 13px; color: var(--faint); padding: 8px 4px; }
+
+  .badge-host, .badge-you {
+    flex: none;
+    font-size: 9px; font-weight: 800; letter-spacing: 0.05em; line-height: 1;
+    padding: 3px 6px; border-radius: 999px;
+  }
+  .badge-host { background: var(--accent); color: var(--accent-ink); }
+  .badge-you { border: 1px solid var(--accent-line); color: var(--accent); background: transparent; }
+
+  .reply-quote {
+    display: flex; align-items: baseline; gap: 6px;
+    margin-bottom: 4px; padding-left: 8px;
+    border-left: 2px solid var(--accent-line);
+    font-size: 11px; color: var(--muted);
+  }
+  .reply-quote .rq-name { flex: none; font-weight: 700; color: var(--ink); }
+  .reply-quote .rq-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .reactions-row { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 5px; }
+  .reaction-chip {
+    font-size: 11.5px; line-height: 1.2;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--hairline-strong);
+    background: var(--surface-2);
+    color: var(--ink);
+    cursor: pointer; touch-action: manipulation;
+    transition: transform 0.15s ease, background 0.12s ease, border-color 0.12s ease;
+  }
+  .reaction-chip.mine { border-color: var(--accent-line); background: var(--accent-soft); }
+
+  .comment-actions {
+    position: absolute; top: 4px; right: 6px;
+    display: flex; gap: 4px;
+    opacity: 0; pointer-events: none;
+    transition: opacity 0.15s ease;
+  }
+  .comment:hover .comment-actions,
+  .comment:focus-within .comment-actions { opacity: 1; pointer-events: auto; }
+  @media (hover: none) { .comment-actions { opacity: 0.5; pointer-events: auto; } }
+  .comment-actions button {
+    width: 24px; height: 24px;
+    display: grid; place-items: center;
+    border-radius: 999px;
+    border: 1px solid var(--hairline-strong);
+    background: rgba(24, 27, 38, 0.92);
+    color: var(--ink);
+    font-size: 12px; line-height: 1;
+    cursor: pointer; touch-action: manipulation;
+  }
+
+  .system-message {
+    align-self: center;
+    padding: 6px 0 2px;
+    font-size: 11.5px; font-weight: 500; color: var(--muted);
+  }
+
+  .pinned-bar {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 10px;
+    font-size: 12px;
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-line);
+    border-radius: 12px;
+  }
+  .pinned-bar .pin-label { flex: none; font-weight: 800; color: var(--accent); }
+  .pinned-bar .pinned-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pinned-bar button, .reply-bar button {
+    flex: none;
+    width: 24px; height: 24px;
+    border-radius: 999px;
+    border: 1px solid var(--hairline-strong);
+    background: var(--surface-2);
+    color: var(--ink);
+    font-size: 14px; line-height: 1; cursor: pointer;
+  }
+
+  .reply-bar {
+    display: flex; align-items: center; gap: 8px;
+    padding: 7px 10px;
+    font-size: 12px; color: var(--muted);
+    background: var(--surface-2);
+    border: 1px solid var(--hairline);
+    border-left: 3px solid var(--accent);
+    border-radius: 12px;
+  }
+  .reply-bar .reply-bar-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .new-msg-pill {
+    position: absolute; left: 50%; bottom: 96px; z-index: 6;
+    transform: translateX(-50%);
+    padding: 7px 14px;
+    border: none; border-radius: 999px;
+    background: var(--accent); color: var(--accent-ink);
+    font-size: 12px; font-weight: 800;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+    cursor: pointer; touch-action: manipulation;
+    animation: comment-in 0.16s ease both;
+  }
+
+  /* composer */
+  .comment-input-row { flex-wrap: nowrap; align-items: center; gap: 6px; margin-top: 2px; }
+  .quick-row { display: flex; gap: 6px; flex-wrap: wrap; }
+  .quick-row button {
+    width: 34px; height: 34px;
+    display: grid; place-items: center;
+    padding: 0;
+    border-radius: 999px;
+    border: 1px solid var(--hairline);
+    background: var(--surface-2);
+    font-size: 16px; line-height: 1;
+    cursor: pointer; touch-action: manipulation;
+  }
+  .quick-row button:hover { background: rgba(255, 255, 255, 0.10); }
+  .emoji-toggle {
+    width: 36px; height: 36px; flex: none;
+    display: grid; place-items: center;
+    border: none; border-radius: 999px;
+    background: transparent;
+    font-size: 18px; line-height: 1;
+    cursor: pointer; touch-action: manipulation;
+  }
+  .emoji-toggle:hover { background: var(--surface-2); }
+  #commentInput { min-width: 0; width: 100%; }
+  #commentSend {
+    width: 38px; height: 38px; flex: none;
+    display: grid; place-items: center;
+    padding: 0;
+    font-size: 17px;
+  }
+  #commentSend:disabled { opacity: 0.4; box-shadow: none; filter: none; }
+
+  .me-row {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    font-size: 12px; color: var(--muted);
+  }
+  .me-name { color: var(--accent); font-weight: 700; }
+  .auth-btn { padding: 6px 12px; font-size: 12px; }
+  .auth-diag {
+    font-family: var(--mono); font-size: 10px; color: var(--faint);
+    word-break: break-all; line-height: 1.5;
+  }
+  #meNameInput {
+    flex: 1; min-width: 150px;
+    padding: 7px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--hairline-strong);
+    background: rgba(0, 0, 0, 0.34);
+    color: var(--ink);
+    font-size: 13px; outline: none;
+  }
+
+  /* ---------- stage buttons ---------- */
   .stage-btn {
     position: absolute; top: 10px; right: 10px; z-index: 12;
-    padding: 8px 12px; border-radius: 999px;
-    border: 1px solid rgba(243, 182, 75, 0.45);
-    background: rgba(20, 22, 27, 0.82); color: var(--accent);
-    font-size: 12px; font-weight: 650; cursor: pointer;
-    backdrop-filter: blur(6px); touch-action: manipulation;
-    transition: opacity 0.35s ease;
+    padding: 8px 12px;
+    border: 1px solid var(--hairline-strong);
+    border-radius: 999px;
+    background: rgba(16, 19, 30, 0.86);
+    color: var(--ink);
+    font-size: 12px; font-weight: 650;
+    cursor: pointer; touch-action: manipulation;
+    transition: opacity 0.35s ease, background 0.12s ease, transform 0.12s ease;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
   }
-  /* Auto-hide: tombol layar penuh/landscape hilang saat idle agar
-     tidak menutupi video; muncul lagi saat disentuh/digerakkan. */
   body.stage-ui-hidden .stage-btn { opacity: 0; pointer-events: none; }
-  .stage-btn.active { background: var(--accent); color: var(--accent-ink); }
+  .stage-btn.active { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
   .stage-btn-left { right: auto; left: 10px; }
+
+  /* ---------- fullscreen ---------- */
   video:fullscreen {
     width: 100%; height: 100%; max-height: 100dvh;
     border: none; border-radius: 0; background: #000;
   }
   .stage:fullscreen { background: #000; align-items: center; }
   .stage:fullscreen video { max-height: 100dvh; }
-  /* Layar penuh semu (selalu berhasil walau iframe menolak Fullscreen
-     API): stage fixed menutupi seluruh viewport. */
+  body.video-fullscreen { overflow: hidden; }
   body.video-fullscreen .stage {
     position: fixed; inset: 0; z-index: 80;
+    width: 100vw !important; height: 100dvh !important;
     background: #000; align-items: center;
   }
   body.video-fullscreen video {
@@ -378,607 +520,86 @@
     border: none; border-radius: 0;
   }
   body.video-fullscreen .stage-btn { z-index: 81; }
-  .me-row {
-    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-    font-size: 12px; color: var(--muted);
+  body.video-fullscreen .stopped-overlay { border-radius: 0; }
+
+  /* ---------- toast komentar baru ---------- */
+  #toastWrap {
+    position: fixed; top: 12px; right: 12px; z-index: 60;
+    display: flex; flex-direction: column; gap: 8px;
+    max-width: min(320px, 86vw);
+    pointer-events: none;
   }
-  .auth-btn { padding: 6px 12px; font-size: 12px; }
-  .auth-diag {
-    font-family: var(--mono); font-size: 10px; color: var(--faint);
-    word-break: break-all; line-height: 1.5;
+  .toast {
+    pointer-events: auto; cursor: pointer;
+    padding: 10px 12px;
+    background: rgba(18, 21, 32, 0.96);
+    border: 1px solid var(--hairline-strong);
+    border-left: 3px solid var(--accent);
+    border-radius: 14px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+    animation: toast-in 0.22s ease both;
   }
-  .me-name { color: var(--accent); font-weight: 700; }
-  #meNameInput {
-    flex: 1; min-width: 150px;
-    padding: 7px 10px; border-radius: 8px;
-    border: 1px solid var(--line); background: var(--bg); color: var(--text);
-    font-size: 13px; font-family: var(--sans); outline: none;
+  .toast.leaving { opacity: 0; transform: translateY(-6px); transition: opacity 0.25s ease, transform 0.25s ease; }
+  .toast .tname { font-size: 12px; font-weight: 700; color: var(--accent); }
+  .toast .ttext { margin-top: 2px; font-size: 13px; word-break: break-word; }
+  @keyframes toast-in {
+    from { opacity: 0; transform: translateY(-8px) scale(0.98); }
+    to { opacity: 1; transform: none; }
   }
 
   /* ---------- diagnostics ---------- */
-  .diagnostics { margin-top: 14px; border-top: 1px solid var(--line-soft); padding-top: 10px; }
+  .diagnostics {
+    margin-top: 14px;
+    padding-top: 10px;
+    border-top: 1px solid var(--hairline);
+  }
   .diagnostics summary {
     font-family: var(--mono);
-    font-size: 10.5px;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
+    font-size: 10.5px; letter-spacing: 0.1em; text-transform: uppercase;
     color: var(--faint);
-    cursor: pointer;
-    user-select: none;
+    cursor: pointer; user-select: none;
   }
   #debug {
     margin-top: 8px;
-    font-family: var(--mono);
-    font-size: 11px;
+    font-family: var(--mono); font-size: 11px;
     color: var(--faint);
-    word-break: break-all;
-    line-height: 1.6;
+    word-break: break-all; line-height: 1.6;
   }
-  [hidden] { display: none !important; }
 
-  /* ========== iOS glassmorphism (override tema; layout & logic tetap) ========== */
-  :root {
-    --sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", "Segoe UI", Roboto, Arial, sans-serif;
-    --mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
-    --text: #f5f5f7;
-    --muted: rgba(235, 235, 245, 0.68);
-    --faint: rgba(235, 235, 245, 0.45);
-    --accent: #0a84ff;
-    --accent-soft: rgba(10, 132, 255, 0.18);
-    --accent-ink: #ffffff;
-    --ok: #30d158;
-    --warn: #ff9f0a;
-    --stop: #ff453a;
-    --glass-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.06));
-    --glass-strong: rgba(28, 28, 36, 0.58);
-    --glass-border: rgba(255, 255, 255, 0.16);
-    --glass-shadow: 0 18px 40px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.14);
-  }
-  body {
-    font-family: var(--sans);
-    font-size: 16px;
-    letter-spacing: -0.01em;
-    -webkit-tap-highlight-color: transparent;
-    text-rendering: optimizeLegibility;
-  }
-  button, input, select { font-family: inherit; }
-  ::selection { background: rgba(10, 132, 255, 0.45); }
-  header {
-    padding: 12px 18px;
-    margin-bottom: 14px;
-    border: 1px solid var(--glass-border);
-    border-radius: 999px;
-    background: var(--glass-bg);
-    backdrop-filter: blur(20px) saturate(170%);
-    -webkit-backdrop-filter: blur(20px) saturate(170%);
-    box-shadow: var(--glass-shadow);
-  }
-  .brand-mark {
-    border-radius: 11px;
-    background: linear-gradient(145deg, #409cff, #0a84ff 55%, #0066d6);
-    color: #fff;
-    box-shadow: 0 6px 16px rgba(10, 132, 255, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.35);
-  }
-  .brand-name { letter-spacing: 0.01em; font-weight: 700; }
-  .brand-tag {
-    font-family: var(--sans); letter-spacing: 0.02em; text-transform: none;
-    border-left-color: var(--glass-border); font-size: 11px; font-weight: 600;
-  }
-  #status {
-    border-color: var(--glass-border);
-    background: rgba(0, 0, 0, 0.22);
-    backdrop-filter: blur(12px) saturate(160%);
-    -webkit-backdrop-filter: blur(12px) saturate(160%);
-    font-weight: 600;
-  }
-  video {
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: 24px;
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
-  }
-  #enableBtn {
-    border-color: rgba(255, 255, 255, 0.28);
-    background: rgba(28, 28, 36, 0.55);
-    color: #fff;
-    backdrop-filter: blur(18px) saturate(170%);
-    -webkit-backdrop-filter: blur(18px) saturate(170%);
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.18);
-    font-weight: 700;
-  }
-  #enableBtn:hover { background: rgba(44, 44, 54, 0.65); }
-  .stopped-overlay {
-    background: rgba(8, 8, 14, 0.55);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-    border-radius: 24px;
-  }
-  .stopped-card {
-    background: var(--glass-bg);
-    border: 1px solid var(--glass-border);
-    border-radius: 24px;
-    padding: 20px 18px;
-    box-shadow: var(--glass-shadow);
-    backdrop-filter: blur(20px) saturate(170%);
-    -webkit-backdrop-filter: blur(20px) saturate(170%);
-  }
-  #syncInfo {
-    font-family: var(--sans);
-    font-size: 13px; font-weight: 600;
-    background: var(--glass-bg);
-    border: 1px solid var(--glass-border);
-    border-radius: 999px;
-    padding: 9px 14px;
-    margin: 10px 0 14px;
-    backdrop-filter: blur(16px) saturate(160%);
-    -webkit-backdrop-filter: blur(16px) saturate(160%);
-  }
-  .panel {
-    border: 1px solid var(--glass-border);
-    border-radius: 24px;
-    background: var(--glass-bg);
-    backdrop-filter: blur(22px) saturate(170%);
-    -webkit-backdrop-filter: blur(22px) saturate(170%);
-    box-shadow: var(--glass-shadow);
-    padding: 16px;
-  }
-  .panel-quiet { border-style: solid; }
-  .field-label, .comments-head {
-    font-family: var(--sans); text-transform: none; letter-spacing: 0.01em;
-    font-size: 13px; font-weight: 700;
-  }
-  input[type="text"] {
-    border: 1px solid rgba(255, 255, 255, 0.10);
-    border-radius: 16px;
-    background: rgba(0, 0, 0, 0.26);
-    font-size: 16px;
-    padding: 12px 14px;
-  }
-  input[type="text"]:focus {
-    border-color: rgba(10, 132, 255, 0.75);
-    box-shadow: 0 0 0 4px rgba(10, 132, 255, 0.25);
-  }
-  .btn-primary, .btn-ghost {
-    border-radius: 999px;
-    font-size: 14px; font-weight: 700;
-    padding: 11px 18px;
-    transition: transform 0.12s ease, filter 0.12s ease, background 0.12s ease;
-  }
-  .btn-primary {
-    background: linear-gradient(180deg, #409cff, #0a84ff);
-    color: #fff;
-    box-shadow: 0 10px 24px rgba(10, 132, 255, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.35);
-  }
-  .btn-primary:hover { filter: brightness(1.08); }
-  .btn-primary:active, .btn-ghost:active, .quick-row button:active, .stage-btn:active { transform: scale(0.97); }
-  .btn-ghost {
-    background: rgba(255, 255, 255, 0.10);
-    border-color: var(--glass-border);
-    color: var(--text);
-    backdrop-filter: blur(14px) saturate(160%);
-    -webkit-backdrop-filter: blur(14px) saturate(160%);
-  }
-  .btn-ghost:hover { background: rgba(255, 255, 255, 0.16); border-color: rgba(255, 255, 255, 0.28); }
-  .comment {
-    border: 1px solid rgba(255, 255, 255, 0.10);
-    border-radius: 18px;
-    background: linear-gradient(145deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.05));
-    padding: 9px 12px;
-  }
-  .comment.mine {
-    background: linear-gradient(145deg, rgba(10, 132, 255, 0.38), rgba(10, 132, 255, 0.22));
-    border-color: rgba(255, 255, 255, 0.22);
-  }
-  .ctext { font-size: 14px; line-height: 1.45; }
-  .ctime { font-family: var(--sans); font-variant-numeric: tabular-nums; }
-  .quick-row button {
-    background: rgba(255, 255, 255, 0.10);
-    border-color: rgba(255, 255, 255, 0.14);
-    backdrop-filter: blur(12px) saturate(160%);
-    -webkit-backdrop-filter: blur(12px) saturate(160%);
-    transition: transform 0.12s ease, background 0.12s ease;
-  }
-  .quick-row button:hover { background: rgba(255, 255, 255, 0.18); }
-  .toast {
-    background: var(--glass-strong);
-    border: 1px solid rgba(255, 255, 255, 0.20);
-    border-radius: 20px;
-    backdrop-filter: blur(22px) saturate(180%);
-    -webkit-backdrop-filter: blur(22px) saturate(180%);
-    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.16);
-  }
-  .stage-btn {
-    background: rgba(28, 28, 36, 0.52);
-    border-color: rgba(255, 255, 255, 0.22);
-    color: #fff;
-    backdrop-filter: blur(16px) saturate(170%);
-    -webkit-backdrop-filter: blur(16px) saturate(170%);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.16);
-    font-weight: 700;
-    transition: opacity 0.35s ease, transform 0.12s ease, background 0.12s ease;
-  }
-  .stage-btn.active {
-    background: linear-gradient(180deg, #409cff, #0a84ff);
-    color: #fff;
-    border-color: rgba(255, 255, 255, 0.3);
-  }
-  .pavatar { border-color: #0a84ff; box-shadow: 0 0 0 2px rgba(10, 132, 255, 0.28); }
-  .pavatar-fallback { border-color: #0a84ff; color: #7db9ff; background: rgba(255, 255, 255, 0.08); }
-  .cavatar-fallback { color: #7db9ff; background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.14); }
-  .me-name { color: #7db9ff; }
-  .diagnostics {
-    border: 1px solid var(--glass-border);
-    border-radius: 20px;
-    background: var(--glass-bg);
-    backdrop-filter: blur(18px) saturate(160%);
-    -webkit-backdrop-filter: blur(18px) saturate(160%);
-    padding: 12px 14px;
-  }
-  .diagnostics summary { font-family: var(--sans); text-transform: none; letter-spacing: 0.01em; font-weight: 700; }
-  .comment-list { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.25) transparent; }
-  .comment-list::-webkit-scrollbar { width: 6px; }
-  .comment-list::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.22); border-radius: 999px; }
-  /* Refinement v2 — resep frosted-glass: fill datar bertingkat
-     (chrome tipis vs panel berat), hairline edge lebih terang dari fill,
-     specular ring, shadow berlapis; blur hanya di permukaan besar. */
-  :root {
-    --glass-shadow: 0 8px 32px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(0, 0, 0, 0.18);
-    --glass-edge: rgba(255, 255, 255, 0.20);
-  }
-  header {
-    background: rgba(255, 255, 255, 0.08);
-    border-color: rgba(255, 255, 255, 0.18);
-    backdrop-filter: blur(14px) saturate(160%);
-    -webkit-backdrop-filter: blur(14px) saturate(160%);
-    box-shadow: var(--glass-shadow);
-  }
-  .panel {
-    background: rgba(14, 14, 22, 0.42);
-    border-color: var(--glass-edge);
-    backdrop-filter: blur(22px) saturate(155%);
-    -webkit-backdrop-filter: blur(22px) saturate(155%);
-    box-shadow: var(--glass-shadow);
-  }
-  .diagnostics {
-    background: rgba(14, 14, 22, 0.40);
-    border-color: var(--glass-edge);
-    backdrop-filter: blur(18px) saturate(155%);
-    -webkit-backdrop-filter: blur(18px) saturate(155%);
-    box-shadow: var(--glass-shadow);
-  }
-  #syncInfo {
-    background: rgba(255, 255, 255, 0.08);
-    border-color: rgba(255, 255, 255, 0.16);
-    backdrop-filter: blur(12px) saturate(150%);
-    -webkit-backdrop-filter: blur(12px) saturate(150%);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 6px 20px rgba(0, 0, 0, 0.22);
-  }
-  #status {
-    background: rgba(0, 0, 0, 0.22);
-    backdrop-filter: blur(10px) saturate(150%);
-    -webkit-backdrop-filter: blur(10px) saturate(150%);
-  }
-  .brand-mark {
-    background: #0a84ff;
-    box-shadow: 0 6px 16px rgba(10, 132, 255, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.35);
-  }
-  .btn-primary {
-    background: #0a84ff;
-    box-shadow: 0 6px 18px rgba(10, 132, 255, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.28);
-  }
-  .btn-ghost, .quick-row button {
-    background: rgba(255, 255, 255, 0.08);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
-  .stage-btn {
-    background: rgba(20, 20, 28, 0.50);
-    backdrop-filter: blur(12px) saturate(150%);
-    -webkit-backdrop-filter: blur(12px) saturate(150%);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.22);
-  }
-  .stage-btn.active { background: #0a84ff; }
-  .toast {
-    background: rgba(24, 24, 34, 0.55);
-    border-color: rgba(255, 255, 255, 0.22);
-    backdrop-filter: blur(24px) saturate(165%);
-    -webkit-backdrop-filter: blur(24px) saturate(165%);
-    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.28);
-  }
-  .stopped-card {
-    background: rgba(20, 20, 28, 0.50);
-    backdrop-filter: blur(28px) saturate(155%);
-    -webkit-backdrop-filter: blur(28px) saturate(155%);
-  }
-  .comment { background: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.10); }
-  .comment.mine { background: rgba(10, 132, 255, 0.30); border-color: rgba(255, 255, 255, 0.20); }
-  /* Specular edge: cahaya menangkap rim atas-kiri kaca, jatuh di kanan-bawah. */
-  header, .panel, .diagnostics, .toast, .stopped-card { position: relative; }
-  header::before, .panel::before, .diagnostics::before, .toast::before, .stopped-card::before {
-    content: "";
-    position: absolute; inset: 0;
-    border-radius: inherit;
-    padding: 1px;
-    background: linear-gradient(135deg, rgba(255, 255, 255, 0.65), rgba(255, 255, 255, 0) 40%, rgba(255, 255, 255, 0) 62%, rgba(255, 255, 255, 0.22));
-    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-    -webkit-mask-composite: xor;
-    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-    mask-composite: exclude;
-    pointer-events: none;
-  }
-  /* Refinement v3 — Liquid Glass (resep resmi web: tint + blur kecil
-     jenuh/terang + specular rim asimetris + sheen + refraksi SVG
-     Chromium-only di-gate @supports; spring untuk motion). */
-  :root {
-    --glass-shadow: 0 8px 32px rgba(0, 0, 0, 0.25), inset 0 1px 1px rgba(255, 255, 255, 0.55), inset 0 -1px 1px rgba(255, 255, 255, 0.30), inset 1px 0 1px rgba(255, 255, 255, 0.20), inset -1px 0 1px rgba(255, 255, 255, 0.20);
-  }
-  header {
-    background: rgba(255, 255, 255, 0.10);
-    border-color: rgba(255, 255, 255, 0.18);
-    backdrop-filter: blur(10px) saturate(180%) brightness(1.1);
-    -webkit-backdrop-filter: blur(10px) saturate(180%) brightness(1.1);
-    box-shadow: var(--glass-shadow);
-  }
-  .panel {
-    background: rgba(255, 255, 255, 0.10);
-    border-color: rgba(255, 255, 255, 0.18);
-    backdrop-filter: blur(12px) saturate(180%) brightness(1.08);
-    -webkit-backdrop-filter: blur(12px) saturate(180%) brightness(1.08);
-    box-shadow: var(--glass-shadow);
-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
-  }
-  .panel input { text-shadow: none; }
-  .diagnostics {
-    background: rgba(255, 255, 255, 0.08);
-    backdrop-filter: blur(12px) saturate(170%) brightness(1.06);
-    -webkit-backdrop-filter: blur(12px) saturate(170%) brightness(1.06);
-    box-shadow: var(--glass-shadow);
-  }
-  #syncInfo {
-    background: rgba(255, 255, 255, 0.08);
-    backdrop-filter: blur(10px) saturate(170%) brightness(1.08);
-    -webkit-backdrop-filter: blur(10px) saturate(170%) brightness(1.08);
-  }
-  .toast {
-    background: rgba(255, 255, 255, 0.14);
-    backdrop-filter: blur(16px) saturate(180%) brightness(1.08);
-    -webkit-backdrop-filter: blur(16px) saturate(180%) brightness(1.08);
-  }
-  .stopped-card {
-    background: rgba(255, 255, 255, 0.12);
-    backdrop-filter: blur(18px) saturate(170%) brightness(1.06);
-    -webkit-backdrop-filter: blur(18px) saturate(170%) brightness(1.06);
-  }
-  .btn-primary, .btn-ghost, .stage-btn, .quick-row button {
-    transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.15s ease, background 0.15s ease, opacity 0.35s ease;
-  }
-  .btn-primary:active, .btn-ghost:active, .quick-row button:active, .stage-btn:active { transform: scale(0.96); }
-  /* Sheen: gloss diagonal + highlight mengikuti pointer (.liquid-spec). */
-  header, .panel, .diagnostics, .toast, .stopped-card { isolation: isolate; }
-  header::after, .panel::after, .diagnostics::after, .toast::after, .stopped-card::after {
-    content: "";
-    position: absolute; inset: 0; z-index: -1;
-    border-radius: inherit;
-    pointer-events: none;
-    background:
-      radial-gradient(420px circle at var(--mx, 30%) var(--my, 0%), rgba(255, 255, 255, 0.20), transparent 45%),
-      linear-gradient(135deg, rgba(255, 255, 255, 0.38), rgba(255, 255, 255, 0.07) 28%, transparent 58%);
-    mix-blend-mode: screen;
-  }
-  /* Refraksi asli (Chromium saja): backdrop dibengkokkan displacement
-     SVG; browser lain mempertahankan frosted base di atas. */
-  @supports (backdrop-filter: url("#liquid")) {
-    header {
-      backdrop-filter: url("#liquid") blur(4px) saturate(180%) brightness(1.1);
-      -webkit-backdrop-filter: url("#liquid") blur(4px) saturate(180%) brightness(1.1);
+  /* ---------- responsif: landscape = video kiri, chat kanan ---------- */
+  @media (orientation: landscape) {
+    .layout { flex-direction: row; align-items: flex-start; }
+    .comments-col {
+      flex: 0 1 340px; min-width: 260px;
+      position: sticky; top: 12px;
+      max-height: calc(100dvh - 24px);
     }
+    .comment-list { flex: 1 1 auto; min-height: 0; max-height: none; }
   }
+  .layout.force-landscape { flex-direction: row; align-items: flex-start; }
+  .layout.force-landscape .comments-col {
+    flex: 0 1 340px; min-width: 260px;
+    position: sticky; top: 12px;
+    max-height: calc(100dvh - 24px);
+  }
+  .layout.force-landscape .comment-list { flex: 1 1 auto; min-height: 0; max-height: none; }
+
+  @media (max-width: 520px) {
+    main { padding: 10px 10px 28px; }
+    header { padding-bottom: 10px; margin-bottom: 10px; }
+    .brand-tag { display: none; }
+    video { border-radius: 14px; }
+    .comments-col { padding: 10px; }
+    .comment-list { max-height: min(300px, 38dvh); }
+    .stage-btn { padding: 7px 10px; font-size: 11px; }
+    .panel { padding: 12px; }
+  }
+
   @media (prefers-reduced-motion: reduce) {
-    .btn-primary, .btn-ghost, .stage-btn, .quick-row button, .toast { transition: none; animation: none; }
-  }
-  /* ---------- live chat refinement (pola Twitch/Discord/YouTube) ---------- */
-  .comments-col { position: relative; }
-  .comment { animation: comment-in 0.22s ease both; }
-  @keyframes comment-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-  /* Pesan beruntun dari penulis sama dikelompokkan (pola Discord):
-     header + avatar disembunyikan, teks menempel ke pesan sebelumnya. */
-  .comment.grouped { padding-top: 2px; padding-bottom: 2px; animation: none; }
-  .comment.grouped .comment-meta { display: none; }
-  .comment.grouped .cavatar, .comment.grouped .cavatar-fallback { visibility: hidden; }
-  .comment.is-pinned { border-left: 3px solid #ffd60a; background: rgba(255, 214, 10, 0.08); }
-  .badge-host, .badge-you {
-    font-size: 9px; font-weight: 800; letter-spacing: 0.05em; line-height: 1;
-    padding: 3px 6px; border-radius: 999px; flex: none;
-  }
-  .badge-host { background: #ffd60a; color: #3a2d00; }
-  .badge-you { background: #0a84ff; color: #fff; }
-  .reply-quote {
-    display: flex; gap: 6px; align-items: baseline;
-    font-size: 11px; color: var(--muted);
-    border-left: 2px solid rgba(255, 255, 255, 0.35);
-    padding-left: 8px; margin-bottom: 4px;
-  }
-  .reply-quote .rq-name { font-weight: 700; color: var(--text); flex: none; }
-  .reply-quote .rq-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .reactions-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
-  .reaction-chip {
-    font-size: 12px; line-height: 1.2;
-    padding: 3px 9px; border-radius: 999px;
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    background: rgba(255, 255, 255, 0.08);
-    color: var(--text); cursor: pointer; touch-action: manipulation;
-    transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.12s ease;
-  }
-  .reaction-chip:active { transform: scale(0.94); }
-  .reaction-chip.mine { border-color: #0a84ff; background: rgba(10, 132, 255, 0.28); }
-  .comment-actions {
-    position: absolute; top: 6px; right: 8px;
-    display: flex; gap: 4px;
-    opacity: 0; pointer-events: none;
-    transition: opacity 0.15s ease;
-  }
-  .comment:hover .comment-actions, .comment:focus-within .comment-actions { opacity: 1; pointer-events: auto; }
-  @media (hover: none) { .comment-actions { opacity: 0.55; pointer-events: auto; } }
-  .comment-actions button {
-    width: 26px; height: 26px; border-radius: 999px;
-    display: grid; place-items: center;
-    font-size: 13px; line-height: 1;
-    border: 1px solid rgba(255, 255, 255, 0.20);
-    background: rgba(28, 28, 36, 0.72);
-    color: var(--text); cursor: pointer; touch-action: manipulation;
-    backdrop-filter: blur(10px) saturate(160%);
-    -webkit-backdrop-filter: blur(10px) saturate(160%);
-  }
-  .system-message {
-    align-self: center;
-    font-size: 11.5px; font-weight: 600; color: var(--muted);
-    background: rgba(255, 255, 255, 0.07);
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: 999px; padding: 4px 12px;
-  }
-  .pinned-bar {
-    display: flex; align-items: center; gap: 8px;
-    font-size: 12px;
-    background: rgba(255, 214, 10, 0.10);
-    border: 1px solid rgba(255, 214, 10, 0.35);
-    border-radius: 14px; padding: 8px 10px;
-  }
-  .pinned-bar .pin-label { font-weight: 800; color: #ffd60a; flex: none; }
-  .pinned-bar .pinned-text {
-    flex: 1; min-width: 0;
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  }
-  .pinned-bar button, .reply-bar button {
-    flex: none; width: 24px; height: 24px; border-radius: 999px;
-    border: 1px solid rgba(255, 255, 255, 0.18);
-    background: rgba(255, 255, 255, 0.08); color: var(--text);
-    font-size: 14px; line-height: 1; cursor: pointer;
-  }
-  .reply-bar {
-    display: flex; align-items: center; gap: 8px;
-    font-size: 12px; color: var(--muted);
-    background: rgba(255, 255, 255, 0.06);
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-left: 3px solid #0a84ff;
-    border-radius: 12px; padding: 7px 10px;
-  }
-  .reply-bar .reply-bar-text {
-    flex: 1; min-width: 0;
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  }
-  .new-msg-pill {
-    position: absolute; left: 50%; transform: translateX(-50%);
-    bottom: 128px; z-index: 6;
-    font-size: 12px; font-weight: 700;
-    padding: 7px 14px; border-radius: 999px;
-    background: #0a84ff; color: #fff;
-    border: 1px solid rgba(255, 255, 255, 0.3);
-    box-shadow: 0 8px 24px rgba(10, 132, 255, 0.45);
-    cursor: pointer; touch-action: manipulation;
-    animation: comment-in 0.2s ease both;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .comment, .new-msg-pill { animation: none; }
+    *, *::before, *::after { animation: none !important; transition: none !important; }
   }
   @media (prefers-reduced-transparency: reduce) {
-    header, .panel, .btn-ghost, .toast, .diagnostics, #syncInfo {
-      background: rgba(28, 28, 36, 0.92);
-      backdrop-filter: none;
-      -webkit-backdrop-filter: none;
-    }
-  }
-  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    header, .panel, .toast, .diagnostics, #syncInfo, .btn-ghost {
-      background: rgba(28, 28, 36, 0.82);
-    }
-  }
-
-  /* Performa mobile: Liquid Glass diganti glass-lite TANPA
-     backdrop-filter sama sekali (blur backdrop + refraksi SVG +
-     sheen blend = sumber patah-patah di HP). Tampilan kaca berasal
-     dari fill translusen + hairline border + highlight inset saja —
-     tanpa sampling backdrop, tanpa animasi mahal. */
-  :root {
-    --glass-shadow: 0 8px 24px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.16);
-  }
-  header, .panel, .diagnostics, #syncInfo, #status, .btn-ghost, .stage-btn,
-  .quick-row button, .comment-actions button, .toast, .stopped-card,
-  .stopped-overlay, #enableBtn {
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
-  }
-  header { background: rgba(24, 24, 34, 0.78); border-color: rgba(255, 255, 255, 0.14); box-shadow: var(--glass-shadow); }
-  .panel { background: rgba(20, 20, 28, 0.80); box-shadow: var(--glass-shadow); }
-  .diagnostics { background: rgba(20, 20, 28, 0.78); box-shadow: var(--glass-shadow); }
-  #syncInfo { background: rgba(24, 24, 34, 0.72); }
-  #status { background: rgba(0, 0, 0, 0.30); }
-  .toast { background: rgba(26, 26, 36, 0.92); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.40), inset 0 1px 0 rgba(255, 255, 255, 0.14); }
-  .stopped-card { background: rgba(26, 26, 36, 0.90); box-shadow: var(--glass-shadow); }
-  .stopped-overlay { background: rgba(8, 8, 14, 0.72); }
-  #enableBtn { background: rgba(24, 24, 34, 0.88); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4); }
-  .stage-btn { background: rgba(24, 24, 34, 0.80); }
-  .btn-ghost { background: rgba(255, 255, 255, 0.08); }
-  .quick-row button, .comment-actions button { background: rgba(28, 28, 38, 0.85); }
-  /* Sheen blend dimatikan: mix-blend di atas video ikut mahal. */
-  header::after, .panel::after, .diagnostics::after, .toast::after, .stopped-card::after { display: none; }
-
-  /* Live-chat standar: baris pesan flat tanpa kartu per pesan,
-     chrome minimal di sekelilingnya — seperti YouTube/Twitch/Discord. */
-  header {
-    background: transparent; border: none; box-shadow: none;
-    padding: 4px 2px 12px;
-  }
-  #status { background: transparent; border: none; box-shadow: none; padding: 0; font-weight: 500; }
-  #syncInfo {
-    background: transparent; border: none; box-shadow: none;
-    font-family: var(--sans); font-weight: 500;
-    padding: 8px 2px 10px;
-  }
-  .panel-quiet { background: transparent; border: none; box-shadow: none; padding: 2px 0 0; }
-  .diagnostics {
-    background: transparent; border: none; border-top: 1px solid rgba(255, 255, 255, 0.08);
-    box-shadow: none; border-radius: 0;
-  }
-  .comments-head {
-    font-family: var(--sans); text-transform: none; letter-spacing: 0;
-    font-size: 13px; font-weight: 650; color: var(--text);
-  }
-  .comment-list { gap: 2px; scroll-behavior: auto; }
-  header::before, .diagnostics::before { display: none; }
-  .comment {
-    background: transparent; border: none; box-shadow: none;
-    border-radius: 12px; padding: 6px 8px;
-    animation-duration: 0.16s;
-  }
-  .comment:hover { background: rgba(255, 255, 255, 0.045); }
-  .comment.mine { background: rgba(10, 132, 255, 0.12); }
-  .comment.is-pinned { border-left-color: transparent; box-shadow: inset 3px 0 0 rgba(255, 214, 10, 0.85); }
-  .comment.grouped { padding-top: 1px; padding-bottom: 1px; }
-  .ctext { font-size: 14px; color: rgba(245, 245, 247, 0.94); }
-  .cname { font-size: 13px; }
-  .ctime { font-family: var(--sans); font-size: 11px; font-variant-numeric: tabular-nums; }
-  .pavatar, .pavatar-fallback { width: 34px; height: 34px; }
-  .pavatar { border-color: rgba(255, 255, 255, 0.35); box-shadow: none; }
-  .pavatar-fallback { border-color: rgba(255, 255, 255, 0.35); font-size: 13px; }
-  .system-message {
-    background: transparent; border: none;
-    padding: 8px 0 2px; font-weight: 500;
-  }
-  .emoji-toggle {
-    width: 38px; height: 38px; flex: none;
-    border-radius: 999px; border: none; background: transparent;
-    font-size: 19px; line-height: 1; cursor: pointer; touch-action: manipulation;
-  }
-  .emoji-toggle:active { transform: scale(0.94); }
-  #commentSend {
-    width: 38px; height: 38px; flex: none; padding: 0;
-    display: grid; place-items: center; font-size: 17px;
-  }
-  #commentSend:disabled { opacity: 0.35; box-shadow: none; filter: none; }
-  .new-msg-pill { bottom: 84px; box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4); }
-  .quick-row button {
-    width: 32px; height: 32px; padding: 0;
-    display: grid; place-items: center; font-size: 16px;
-    background: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.10);
+    .panel, .comments-col, .toast, .stopped-card { background: #10131e; }
   }
 </style>
 </head>
