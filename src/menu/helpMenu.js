@@ -1,4 +1,4 @@
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from 'discord.js';
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, StringSelectMenuBuilder, StringSelectMenuOptionBuilder } from 'discord.js';
 import os from 'node:os';
 
 const MENU1_IMAGE = 'https://i.pinimg.com/736x/ef/08/49/ef08491c6b1baccac481ff470cc987a8.jpg';
@@ -93,19 +93,25 @@ function backRow() {
   );
 }
 
-// Menu utama: tombol List Menu, lalu Owner di bawahnya.
+// Menu utama: dropdown pilihan kategori langsung (bukan tombol), Owner di bawahnya.
 export async function buildMainRows(client) {
   const dev = await getDeveloper(client);
-  return [
-    new ActionRowBuilder().addComponents(
-      new ButtonBuilder()
-        .setCustomId('menu:list')
-        .setLabel('Pilih Kategori Menu')
-        .setEmoji('🍁')
-        .setStyle(ButtonStyle.Primary),
-    ),
-    ownerButtonRow(dev.id),
-  ];
+  return [categorySelectRow(), ownerButtonRow(dev.id)];
+}
+
+function categorySelectRow() {
+  return new ActionRowBuilder().addComponents(
+    new StringSelectMenuBuilder()
+      .setCustomId('menu:catselect')
+      .setPlaceholder('Pilih kategori menu')
+      .addOptions(
+        GROUPS.map((group, index) =>
+          new StringSelectMenuOptionBuilder()
+            .setLabel(`Menu ${group.title}`)
+            .setValue(String(index)),
+        ),
+      ),
+  );
 }
 
 // Kompatibilitas nama lama (dipakai help.js sebelumya).
