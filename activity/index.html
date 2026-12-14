@@ -475,6 +475,7 @@ let myUserId = null;
 let myAvatarHash = null;
 let lastParticipants = [];
 let lastParticipantsError = '';
+let authDiag = 'idle';
 // Nama dari sesi sebelumnya (ketikan lama) dipakai untuk mencocokkan
 // diri di roster peserta asli.
 try {
@@ -1369,20 +1370,32 @@ async function refreshParticipants() {
   try {
     const getParts = sdk.commands.getInstanceConnectedParticipants || sdk.commands.getActivityInstanceConnectedParticipants;
     if (!getParts) return;
-    const { participants } = await getParts.call(sdk.commands);
+    let result;
+    try {
+      result = await getParts.call(sdk.commands, {});
+    } catch {
+      result = await getParts.call(sdk.commands);
+    }
     lastParticipantsError = '';
-    renderParticipants(participants);
+    renderParticipants(result?.participants);
   } catch (error) {
     lastParticipantsError = String(error?.message || error).slice(0, 60);
   }
 }
 
 // Upaya login Discord asli (OAuth identify) lewat token exchange server
-// (/api/token). Berhasil hanya bila DISCORD_CLIENT_SECRET diset di
-// Vercel; gagal diabaikan diam-diam (fallback roster peserta di atas).
+// (/api/token). SDK versi ini tidak mengekspos sdk.user — user hanya
+// datang dari authenticate(). authorize() bisa menunggu klik
+// persetujuan user, jadi timeout dibuat panjang (120 detik) dan
+// identitas diterapkan langsung kapan pun authenticate selesai;
+// tahapnya dicatat di authDiag untuk baris Diagnostik.
 async function tryAuthenticate(sdk) {
   try {
-    if (typeof sdk.commands?.authorize !== 'function' || typeof sdk.commands?.authenticate !== 'function') return null;
+    if (typeof sdk.commands?.authorize !== 'function' || typeof sdk.commands?.authenticate !== 'function') {
+      authDiag = 'no-cmd';
+      return null;
+    }
+    authDiag = 'authorize…';
     const attempt = (async () => {
       const { code } = await sdk.commands.authorize({
         client_id: clientId,
@@ -1390,23 +1403,33 @@ async function tryAuthenticate(sdk) {
         state: syncClientId,
         scope: ['identify'],
       });
-      if (!code) return null;
+      if (!code) { authDiag = 'no-code'; return null; }
+      authDiag = 'token…';
       const res = await fetch(`${apiBase()}/token`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ code }),
       });
+      authDiag = `token:${res.status}`;
       if (!res.ok) return null;
       const { access_token: accessToken } = await res.json();
-      if (!accessToken) return null;
+      if (!accessToken) { authDiag = 'no-token'; return null; }
       const auth = await sdk.commands.authenticate({ access_token: accessToken });
-      return auth?.user ?? sdk.user ?? null;
+      const user = auth?.user ?? null;
+      if (user) {
+        authDiag = `ok:${user.username ?? user.id}`;
+        applyMyIdentity(user);
+      } else {
+        authDiag = 'auth-no-user';
+      }
+      return user;
     })();
     return await Promise.race([
       attempt,
-      new Promise((resolve) => setTimeout(() => resolve(null), 8000)),
+      new Promise((resolve) => setTimeout(() => resolve(null), 120000)),
     ]);
-  } catch {
+  } catch (error) {
+    authDiag = `fail:${String(error?.message || error).slice(0, 50)}`;
     return null;
   }
 }
@@ -1472,7 +1495,7 @@ function playerDebugLine() {
   try {
     const v = video;
     const buf = v.buffered.length ? `${Math.round(v.buffered.start(0))}-${Math.round(v.buffered.end(v.buffered.length - 1))}` : '-';
-    return ` ply:${v.paused ? 'pause' : 'play'} rs:${v.readyState} t:${Math.round(v.currentTime)} buf:${buf} hls:${hlsPlayer ? 'on' : 'off'} parts:${lastParticipants.length}${lastParticipantsError ? ` perr:${lastParticipantsError}` : ''}${hlsErrorCount ? ` err${hlsErrorCount}:${lastHlsError}` : ''}`;
+    return ` ply:${v.paused ? 'pause' : 'play'} rs:${v.readyState} t:${Math.round(v.currentTime)} buf:${buf} hls:${hlsPlayer ? 'on' : 'off'} parts:${lastParticipants.length} auth:${authDiag}${lastParticipantsError ? ` perr:${lastParticipantsError}` : ''}${hlsErrorCount ? ` err${hlsErrorCount}:${lastHlsError}` : ''}`;
   } catch {
     return '';
   }
