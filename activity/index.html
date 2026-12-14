@@ -353,6 +353,10 @@ const syncClientId = globalThis.crypto?.randomUUID
   : `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
 let currentWriterId = null;
 let lastStateUpdatedAt = 0;
+// Versi state terakhir yang sudah kita lihat/posting. State dari instance
+// serverless Vercel yang basi (updatedAt lebih lama) tidak boleh menarik
+// posisi kembali.
+let lastStateVersion = 0;
 // Seek manual pengguna bersifat otoritatif: sampai batas waktu ini, poll
 // tidak boleh menarik posisi balik ke anchor remote (mis. user mundur ke
 // 0:00 tapi remote masih ekstrapolasi 52:50). Selama jendela ini client
@@ -485,7 +489,7 @@ function tryFallback() {
   // video.load() hanya untuk sumber native: pada jalur hls.js,
   // load() akan mengosongkan MediaSource yang baru ditempel dan
   // membuat player diam-diam rusak.
-  if (!nativeVideo) video.load();
+  if (nativeVideo) video.load();
   video.addEventListener('loadedmetadata', function onMeta() {
     video.removeEventListener('loadedmetadata', onMeta);
     try { if (pos) seekTo(pos); } catch {}
@@ -510,13 +514,20 @@ async function postState(force = false, skipBufferGuard = false) {
   // Pemosting otomatis menjadi writer/leader sinkron saat ini.
   currentWriterId = syncClientId;
   const payload = { videoUrl: currentUrl, fallbackUrl: currentFallbackUrl, writerId: syncClientId, playing: !video.paused && !video.ended, position: video.currentTime || 0 };
-  await Promise.allSettled(targets.map((r) =>
+  const results = await Promise.allSettled(targets.map((r) =>
     fetch(`${apiBase()}/nobar`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ room: r, ...payload }),
     }).catch(() => {}),
   ));
+  // Instance serverless Vercel menyimpan state in-memory masing-masing:
+  // GET berikutnya bisa mendarat di instance basi. Catat versi perkiraan
+  // dari waktu posting (dengan kelonggaran skew jam 5 detik) supaya state
+  // lebih tua dari ini diabaikan oleh filter versi di applyState.
+  if (results.some((r) => r.status === 'fulfilled')) {
+    lastStateVersion = Math.max(lastStateVersion, Date.now() - 5000);
+  }
 }
 
 async function tryPlay() {
@@ -640,6 +651,16 @@ function applyState(state) {
   currentWriterId = typeof state.writerId === 'string' && state.writerId ? state.writerId : null;
   lastStateUpdatedAt = Number.isFinite(state.updatedAt) ? state.updatedAt : 0;
   sawActiveSession = true;
+  // State dari instance serverless yang basi (updatedAt lebih lama dari
+  // yang sudah kita lihat/posting) tidak boleh menarik posisi kembali.
+  if (lastStateUpdatedAt && lastStateUpdatedAt < lastStateVersion) {
+    updateDebug('state-basi');
+    return;
+  }
+  if (lastStateUpdatedAt) lastStateVersion = Math.max(lastStateVersion, lastStateUpdatedAt);
+  // State milik client ini sendiri tidak pernah menjadi sumber koreksi:
+  // kita sudah memegang posisi lokal yang lebih baru.
+  const selfState = currentWriterId === syncClientId;
   // Anchor basi (leader hilang >20 detik): jangan kejar ekstrapolasi
   // server-nya — posisi dibekukan di titik terakhir yang diketahui.
   const stale = Boolean(state.playing && lastStateUpdatedAt && Date.now() - lastStateUpdatedAt > 20000);
@@ -680,7 +701,7 @@ function applyState(state) {
   const acted = userActedRecently();
   const localSeek = Date.now() < localSeekUntil;
   const ready = !video.seeking && video.readyState >= 3;
-  if (!acted && !localSeek && ready && Number.isFinite(expected) && Math.abs(video.currentTime - expected) > 4) {
+  if (!acted && !localSeek && !selfState && ready && Number.isFinite(expected) && Math.abs(video.currentTime - expected) > 4) {
     try { seekTo(expected); } catch {}
   }
   if (!acted && !stale) {
