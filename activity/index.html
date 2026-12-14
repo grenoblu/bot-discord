@@ -1388,7 +1388,6 @@ async function tryAuthenticate(sdk) {
         client_id: clientId,
         response_type: 'code',
         state: syncClientId,
-        prompt: 'none',
         scope: ['identify'],
       });
       if (!code) return null;
