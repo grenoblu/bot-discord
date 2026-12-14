@@ -353,6 +353,19 @@ const syncClientId = globalThis.crypto?.randomUUID
   : `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
 let currentWriterId = null;
 let lastStateUpdatedAt = 0;
+// Seek manual pengguna bersifat otoritatif: sampai batas waktu ini, poll
+// tidak boleh menarik posisi balik ke anchor remote (mis. user mundur ke
+// 0:00 tapi remote masih ekstrapolasi 52:50). Selama jendela ini client
+// tetap dianggap leader sehingga posisinya di-assert ulang ke room.
+const LOCAL_SEEK_HOLD_MS = 12000;
+let localSeekUntil = 0;
+// Seek yang dilakukan kode sendiri (sync/join/fallback) tidak boleh
+// dianggap aksi pengguna oleh handler 'seeked'.
+let programmaticSeek = false;
+function seekTo(seconds) {
+  programmaticSeek = true;
+  try { video.currentTime = seconds; } catch { programmaticSeek = false; }
+}
 // Apakah frame ini sudah pernah memutar sesi (state non-stopped ber-video).
 // State `stopped` di room bersama (guild/channel) bisa berasal dari sesi
 // SEBELUMNYA yang sudah lama dihentikan; Activity yang baru dibuka tidak
@@ -475,7 +488,7 @@ function tryFallback() {
   if (!nativeVideo) video.load();
   video.addEventListener('loadedmetadata', function onMeta() {
     video.removeEventListener('loadedmetadata', onMeta);
-    try { if (pos) video.currentTime = pos; } catch {}
+    try { if (pos) seekTo(pos); } catch {}
     if (wasPlaying) tryPlay();
   });
   return true;
@@ -652,7 +665,7 @@ function applyState(state) {
     video.addEventListener('loadedmetadata', function onMeta() {
       video.removeEventListener('loadedmetadata', onMeta);
       const target = Math.max(0, expected - (isHlsUrl(state.videoUrl) ? 60 : 0));
-      try { video.currentTime = target; } catch {}
+      try { seekTo(target); } catch {}
       if (state.playing) tryPlay();
     });
     return;
@@ -665,9 +678,10 @@ function applyState(state) {
   // Ambang drift 4 detik: HLS yang sehat sesekali berbeda 1-2 detik
   // antar client tanpa perlu ditarik ulang.
   const acted = userActedRecently();
+  const localSeek = Date.now() < localSeekUntil;
   const ready = !video.seeking && video.readyState >= 3;
-  if (!acted && ready && Number.isFinite(expected) && Math.abs(video.currentTime - expected) > 4) {
-    try { video.currentTime = expected; } catch {}
+  if (!acted && !localSeek && ready && Number.isFinite(expected) && Math.abs(video.currentTime - expected) > 4) {
+    try { seekTo(expected); } catch {}
   }
   if (!acted && !stale) {
     if (state.playing && video.paused && ready) tryPlay();
@@ -720,6 +734,9 @@ function startSync() {
     if (video.paused || video.ended || !currentUrl) return;
     const amLeader = currentWriterId === syncClientId;
     const leaderStale = !currentWriterId || !lastStateUpdatedAt || (Date.now() - lastStateUpdatedAt > 20000);
+    // Jendela seek manual: posisi lokal otoritatif dan di-assert ulang,
+    // supaya state lama di room tidak menang saat POST sebelumnya telat.
+    if (Date.now() < localSeekUntil) { postState(true); return; }
     if (amLeader || leaderStale) postState(true);
   }, 5000);
 }
@@ -741,7 +758,7 @@ function loadVideo(url, autoplay = true, fallbackUrl = '') {
   postState(true, true);
   video.addEventListener('loadedmetadata', async function onMeta() {
     video.removeEventListener('loadedmetadata', onMeta);
-    try { video.currentTime = 0; } catch {}
+    try { seekTo(0); } catch {}
     if (autoplay) await tryPlay();
     // Kabari room SETELAH status play diketahui: postState tepat setelah
     // play() dipanggil bisa mengirim playing:false palsu (play() async,
@@ -764,7 +781,24 @@ function onSyncEvent() {
 }
 video.addEventListener('play', () => { if (!video.muted) enableBtn.hidden = true; onSyncEvent(); });
 video.addEventListener('pause', onSyncEvent);
-video.addEventListener('seeked', onSyncEvent);
+video.addEventListener('seeked', () => {
+  if (programmaticSeek) {
+    // Seek dari kode (sync/join/fallback): bukan aksi pengguna.
+    programmaticSeek = false;
+    return;
+  }
+  // Seek manual (slider/gesture) adalah aksi pengguna walaupun tanpa
+  // pointerdown di video: jadikan otoritatif dan segera dikirim ke room
+  // tanpa guard buffering, supaya poll berikutnya tidak menarik posisi
+  // balik ke anchor lama.
+  if (!applyingRemote || userActedRecently()) {
+    localSeekUntil = Date.now() + LOCAL_SEEK_HOLD_MS;
+    lastUserGestureAt = Date.now();
+    postState(true, true);
+    return;
+  }
+  onSyncEvent();
+});
 video.addEventListener('playing', () => { srcRetries = 0; if (!video.muted) enableBtn.hidden = true; });
 video.addEventListener('error', () => {
   if (!currentUrl) return;
