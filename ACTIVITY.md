@@ -10,7 +10,9 @@ Fitur `/nobar` membuka **Discord Activity** (web app di dalam Discord) buat nont
 | Command bot `/nobar` (`LAUNCH_ACTIVITY` + seed video) | `src/commands/nobar.js` |
 
 Alur: `/nobar [URL/query]` → bot seed state ke `api/nobar` → bot launch activity. Peserta di activity
-poll state tiap 1,5 detik; play/pause/seek oleh siapa pun di activity di-POST balik jadi semua ikut.
+poll state tiap 1,5 detik; play/pause/seek oleh siapa pun di activity di-POST balik jadi semua ikut,
+sedangkan posting posisi berkala hanya dilakukan leader sinkron (writer terakhir) supaya client
+yang sedang buffering tidak menarik semua peserta loncat/pause sendiri.
 
 **Streaming LK21 dari tombol katalog:** `/nobarlatest`/`/nobarsearch` → pilih judul → detail →
 pilih episode (series) → pilih server → **Mulai Nobar**. Klik terakhir itu memanggil
@@ -81,7 +83,7 @@ npm start        # atau restart server di panel
 ```
 
 Siapa pun bisa play/pause/seek dari player — semua peserta activity ikut tersinkron
-(playback dirapikan ulang kalau drift > 1,5 detik). Autoplay yang diblokir browser
+(playback dirapikan ulang kalau drift > 4 detik dan player siap/tidak buffering). Autoplay yang diblokir browser
 ditangani tombol “klik buat mulai nonton”.
 
 ## Troubleshooting

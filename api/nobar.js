@@ -1,9 +1,11 @@
 // State sinkronisasi nobar per room (room = channelId dari SDK / bot).
-// GET  ?room=xxx  -> { state: {videoUrl, fallbackUrl, playing, position, expectedPosition, updatedAt} | null }
-// POST {room, videoUrl, fallbackUrl?, playing, position} -> simpan state terakhir (last-writer-wins)
+// GET  ?room=xxx  -> { state: {videoUrl, fallbackUrl, writerId, playing, position, expectedPosition, updatedAt} | null }
+// POST {room, videoUrl, fallbackUrl?, writerId?, playing, position} -> simpan state terakhir (last-writer-wins)
 // fallbackUrl (opsional): URL playlist /play LK21 yang dipakai player
 // Activity sebagai cadangan bila playlist utama (proxy_hls) gagal.
 // Client lama yang tidak mengirimnya tidak mengosongkan nilai lama.
+// writerId (opsional): id client pemposting — dipakai frontend untuk
+// pemilihan leader (hanya leader yang memposting posisi berkala).
 //
 // CATATAN: state disimpan di memory module-scope. Di Vercel serverless ini
 // bertahan selama instance function hangat; cold start bisa mengosongkan
@@ -35,6 +37,12 @@ function cleanUrl(v) {
 
 // Judul tontonan sesi (opsional, dari bot saat sesi LK21 dibuat/dihentikan).
 // Hanya label tampilan — playback tetap memakai videoUrl seperti biasa.
+function cleanWriterId(v) {
+  if (typeof v !== 'string') return null;
+  const t = v.trim();
+  return /^[A-Za-z0-9_-]{1,64}$/.test(t) ? t : null;
+}
+
 function cleanTitle(v) {
   if (typeof v !== 'string') return null;
   const t = v.trim();
@@ -62,7 +70,10 @@ export default function handler(req, res) {
     if (!room) return res.status(400).json({ error: 'room required' });
     const s = rooms.get(room);
     if (!s) return res.status(200).json({ state: null });
-    const expectedPosition = s.playing ? s.position + (Date.now() - s.updatedAt) / 1000 : s.position;
+    // Ekstrapolasi posisi dibatasi 20 detik: bila writer hilang, posisi
+    // harapan tidak lari maju tanpa batas ("maju sendiri").
+    const elapsedSec = s.playing ? Math.min((Date.now() - s.updatedAt) / 1000, 20) : 0;
+    const expectedPosition = s.position + elapsedSec;
     return res.status(200).json({ state: { ...s, expectedPosition } });
   }
 
@@ -91,9 +102,14 @@ export default function handler(req, res) {
       fallbackUrl = cleanUrl(body.fallbackUrl);
       if (fallbackUrl === null) return res.status(400).json({ error: 'fallbackUrl invalid' });
     }
+    // writerId mengikuti pola title: tidak dikirim/invalid = pertahankan.
+    const writerId = body.writerId === undefined
+      ? (rooms.get(room)?.writerId ?? null)
+      : (cleanWriterId(body.writerId) ?? (rooms.get(room)?.writerId ?? null));
     rooms.set(room, {
       videoUrl,
       fallbackUrl,
+      writerId,
       playing: stopped ? false : Boolean(body.playing),
       position,
       stopped,

@@ -147,6 +147,7 @@
   }
   .stopped-card strong { font-size: 16px; color: var(--stop); }
   .stopped-card span { font-size: 13px; color: var(--muted); line-height: 1.5; }
+  .stopped-card button { pointer-events: auto; touch-action: manipulation; position: relative; z-index: 2; }
 
   /* ---------- sync ticker ---------- */
   #syncInfo {
@@ -339,6 +340,17 @@ let currentFallbackUrl = '';
 let fallbackTried = false;
 let hlsPlayer = null;
 let applyingRemote = false;
+// Identitas sinkron client ini (untuk pemilihan leader pemposting posisi —
+// lihat postState/startSync) — bukan Discord clientId di atas.
+const syncClientId = globalThis.crypto?.randomUUID
+  ? crypto.randomUUID()
+  : `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+let currentWriterId = null;
+let lastStateUpdatedAt = 0;
+let lastUserGestureAt = 0;
+function userActedRecently() {
+  return Date.now() - lastUserGestureAt < 2000;
+}
 // Percobaan ulang otomatis saat load video gagal (proxy bust, lalu direct)
 // sebelum menyerah ke tombol "Muat ulang" manual.
 let srcRetries = 0;
@@ -391,9 +403,19 @@ function destroyHls() {
 // dipanggil sama sekali — overlay berhenti yang terlihat adalah jalur
 // terakhirnya, peserta menutup manual lewat tombol × frame Discord.
 function tryCloseActivity() {
-  try { sdkInstance?.close(); } catch {}
+  try {
+    if (typeof sdkInstance?.close === 'function') { sdkInstance.close(); return true; }
+    if (typeof sdkInstance?.commands?.closeActivity === 'function') { sdkInstance.commands.closeActivity(); return true; }
+  } catch { /* lanjut ke feedback tombol */ }
+  return false;
 }
-closeActivityBtn?.addEventListener('click', tryCloseActivity);
+function onCloseActivityButton() {
+  if (!tryCloseActivity() && closeActivityBtn) {
+    closeActivityBtn.textContent = 'Tutup lewat tombol × di kanan atas';
+  }
+}
+closeActivityBtn?.addEventListener('pointerdown', onCloseActivityButton);
+closeActivityBtn?.addEventListener('click', onCloseActivityButton);
 
 // Pasang sumber ke <video>: untuk HLS pakai hls.js bila didukung
 // browser, selain itu biarkan native (Safari). Mengembalikan true
@@ -437,10 +459,18 @@ function tryFallback() {
   return true;
 }
 
-async function postState(force = false) {
+async function postState(force = false, skipBufferGuard = false) {
   const targets = rooms.length ? rooms : (room ? [room] : []);
-  if (!targets.length || !currentUrl || (applyingRemote && !force)) return;
-  const payload = { videoUrl: currentUrl, fallbackUrl: currentFallbackUrl, playing: !video.paused && !video.ended, position: video.currentTime || 0 };
+  if (!targets.length || !currentUrl) return;
+  const acted = userActedRecently();
+  if (applyingRemote && !force && !acted) return;
+  // Jangan posting posisi saat seeking/buffering: posisi stall itu yang
+  // menarik semua peserta loncat/pause sendiri. Pengecualian: gesture
+  // pengguna yang baru saja terjadi, atau panggilan eksplisit loadVideo.
+  if (!skipBufferGuard && !acted && (video.seeking || video.readyState < 3)) return;
+  // Pemosting otomatis menjadi writer/leader sinkron saat ini.
+  currentWriterId = syncClientId;
+  const payload = { videoUrl: currentUrl, fallbackUrl: currentFallbackUrl, writerId: syncClientId, playing: !video.paused && !video.ended, position: video.currentTime || 0 };
   await Promise.allSettled(targets.map((r) =>
     fetch(`${apiBase()}/nobar`, {
       method: 'POST',
@@ -504,9 +534,15 @@ video.addEventListener('loadedmetadata', fitPlayer);
 window.addEventListener('resize', fitPlayer);
 window.addEventListener('orientationchange', () => setTimeout(fitPlayer, 300));
 
+let suppressTimer = 0;
 function suppressPostBriefly() {
+  // Jendela penekanan posting pasca-terapan remote diperpanjang ke 2,5 detik:
+  // seek/play HLS bisa membutuhkan >600ms untuk selesai, dan event
+  // play/pause/seeked yang menyusul setelahnya tidak boleh memposting
+  // balik state lama. Gesture pengguna tetap lolos lewat userActedRecently().
   applyingRemote = true;
-  setTimeout(() => { applyingRemote = false; }, 600);
+  clearTimeout(suppressTimer);
+  suppressTimer = setTimeout(() => { applyingRemote = false; }, 2500);
 }
 
 function applyState(state) {
@@ -527,6 +563,7 @@ function applyState(state) {
     if (stoppedOverlay) stoppedOverlay.hidden = false;
     setSync(state.title ? `Sesi dihentikan: ${state.title}` : 'Sesi nobar dihentikan host', 'stopped');
     tryCloseActivity();
+    setTimeout(tryCloseActivity, 800);
     return;
   }
   if (Date.now() < localOverrideUntil) {
@@ -553,7 +590,14 @@ function applyState(state) {
     setSync(state.title ? `Sesi: ${state.title} — tempel URL video di bawah untuk mulai` : 'Belum ada video dipilih', 'idle');
     return;
   }
-  const expected = typeof state.expectedPosition === 'number' ? state.expectedPosition : state.position;
+  currentWriterId = typeof state.writerId === 'string' && state.writerId ? state.writerId : null;
+  lastStateUpdatedAt = Number.isFinite(state.updatedAt) ? state.updatedAt : 0;
+  // Anchor basi (leader hilang >20 detik): jangan kejar ekstrapolasi
+  // server-nya — posisi dibekukan di titik terakhir yang diketahui.
+  const stale = Boolean(state.playing && lastStateUpdatedAt && Date.now() - lastStateUpdatedAt > 20000);
+  const expected = stale
+    ? (Number(state.position) || 0)
+    : (typeof state.expectedPosition === 'number' ? state.expectedPosition : state.position);
   const syncText = state.playing ? `Tersinkron · diputar ${fmtTime(expected)}` : `Terjeda · ${fmtTime(expected)}`;
   setSync(state.title ? `${state.title} — ${syncText}` : syncText, state.playing ? 'playing' : 'paused');
 
@@ -576,11 +620,20 @@ function applyState(state) {
   }
 
   suppressPostBriefly();
-  if (Number.isFinite(expected) && Math.abs(video.currentTime - expected) > 1.5) {
+  // Ikuti state remote hanya bila player siap (tidak seeking/buffering)
+  // dan pengguna tidak baru saja bertindak sendiri — dua guard ini yang
+  // mencegah loncat/pause/maju sendiri akibat stall dan balapan event.
+  // Ambang drift 4 detik: HLS yang sehat sesekali berbeda 1-2 detik
+  // antar client tanpa perlu ditarik ulang.
+  const acted = userActedRecently();
+  const ready = !video.seeking && video.readyState >= 3;
+  if (!acted && ready && Number.isFinite(expected) && Math.abs(video.currentTime - expected) > 4) {
     try { video.currentTime = expected; } catch {}
   }
-  if (state.playing && video.paused) tryPlay();
-  if (!state.playing && !video.paused) video.pause();
+  if (!acted && !stale) {
+    if (state.playing && video.paused && ready) tryPlay();
+    if (!state.playing && !video.paused && ready) video.pause();
+  }
 }
 
 async function poll() {
@@ -616,7 +669,16 @@ function startSync() {
   if (!rooms.length) return;
   poll();
   setInterval(poll, 1500);
-  setInterval(() => { if (!video.paused && !applyingRemote) postState(); }, 5000);
+  // Posting posisi berkala HANYA oleh leader sinkron (writer state
+  // terakhir), atau takeover oleh client yang sedang memutar bila
+  // leader hilang (anchor basi >20 detik). Client lain tidak memposting
+  // posisinya sendiri — itulah sumber loncat-loncat antarclient.
+  setInterval(() => {
+    if (video.paused || video.ended || !currentUrl) return;
+    const amLeader = currentWriterId === syncClientId;
+    const leaderStale = !currentWriterId || !lastStateUpdatedAt || (Date.now() - lastStateUpdatedAt > 20000);
+    if (amLeader || leaderStale) postState(true);
+  }, 5000);
 }
 
 function loadVideo(url, autoplay = true, fallbackUrl = '') {
@@ -633,7 +695,7 @@ function loadVideo(url, autoplay = true, fallbackUrl = '') {
   video.load();
   // Segera kabari room (posisi 0, paused) supaya video lama cepat tertimpa
   // di backend, bukan menunggu event metadata.
-  postState(true);
+  postState(true, true);
   video.addEventListener('loadedmetadata', async function onMeta() {
     video.removeEventListener('loadedmetadata', onMeta);
     try { video.currentTime = 0; } catch {}
@@ -641,13 +703,25 @@ function loadVideo(url, autoplay = true, fallbackUrl = '') {
     // Kabari room SETELAH status play diketahui: postState tepat setelah
     // play() dipanggil bisa mengirim playing:false palsu (play() async,
     // video masih paused saat itu) dan peserta lain ikut pause.
-    setTimeout(() => postState(true), 300);
+    setTimeout(() => postState(true, true), 300);
   });
 }
 
-video.addEventListener('play', () => { if (!video.muted) enableBtn.hidden = true; if (!applyingRemote) postState(); });
-video.addEventListener('pause', () => { if (!applyingRemote) postState(); });
-video.addEventListener('seeked', () => { if (!applyingRemote) postState(); });
+// Gesture pengguna (pointer/key apa pun di halaman) menandai
+// event play/pause/seeked berikutnya sebagai aksi pengguna sungguhan —
+// event yang datang tanpa gesture (stall, seek dari apply remote, dsb)
+// tidak boleh memposting balik state.
+video.addEventListener('pointerdown', () => { lastUserGestureAt = Date.now(); });
+window.addEventListener('keydown', () => {
+  const tag = document.activeElement?.tagName || '';
+  if (tag !== 'INPUT' && tag !== 'TEXTAREA') lastUserGestureAt = Date.now();
+});
+function onSyncEvent() {
+  if (!applyingRemote || userActedRecently()) postState(userActedRecently());
+}
+video.addEventListener('play', () => { if (!video.muted) enableBtn.hidden = true; onSyncEvent(); });
+video.addEventListener('pause', onSyncEvent);
+video.addEventListener('seeked', onSyncEvent);
 video.addEventListener('playing', () => { srcRetries = 0; if (!video.muted) enableBtn.hidden = true; });
 video.addEventListener('error', () => {
   if (!currentUrl) return;

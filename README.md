@@ -57,7 +57,8 @@ bot tidak mengklaim bisa. Layar nobar adalah Discord Activity
 (`activity/index.html`): playlist HLS diputar dengan hls.js (CDN;
 native di Safari), file langsung mp4/webm diputar apa adanya.
 Play/pause/seek disinkronkan antar-peserta lewat state room di
-`api/nobar.js` (polling 1,5 detik + koreksi drift > 1,5 detik) —
+`api/nobar.js` (polling 1,5 detik + koreksi drift > 4 detik; posisi berkala
+hanya diposting leader sinkron, bukan semua client) —
 cukup untuk nobar santai, bukan sinkronisasi frame-perfect.
 Segmen HLS wajib lewat `proxy_hls`: segmen direct dari upstream
 tidak membawa header CORS sehingga terblokir di browser.
