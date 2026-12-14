@@ -1,4 +1,4 @@
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from 'discord.js';
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, StringSelectMenuBuilder, StringSelectMenuOptionBuilder } from 'discord.js';
 import os from 'node:os';
 
 const MENU1_IMAGE = 'https://i.pinimg.com/736x/ef/08/49/ef08491c6b1baccac481ff470cc987a8.jpg';
@@ -140,16 +140,21 @@ export function buildListEmbed() {
 
 export async function buildListRows(client) {
   const dev = await getDeveloper(client);
-  const categoryRow = new ActionRowBuilder();
-  GROUPS.forEach((group, index) => {
-    categoryRow.addComponents(
-      new ButtonBuilder()
-        .setCustomId(`menu:cat:${index}`)
-        .setLabel(`Menu ${group.title}`)
-        .setStyle(ButtonStyle.Secondary),
-    );
-  });
-  return [backRow(), categoryRow, ownerButtonRow(dev.id)];
+  // Satu select menu (dropdown) berisi pilihan kategori — bukan tombol
+  // kecil per kategori. Tombol List Menu di menu utama membuka ini.
+  const selectRow = new ActionRowBuilder().addComponents(
+    new StringSelectMenuBuilder()
+      .setCustomId('menu:catselect')
+      .setPlaceholder('Pilih kategori menu')
+      .addOptions(
+        GROUPS.map((group, index) =>
+          new StringSelectMenuOptionBuilder()
+            .setLabel(`Menu ${group.title}`)
+            .setValue(String(index)),
+        ),
+      ),
+  );
+  return [backRow(), selectRow, ownerButtonRow(dev.id)];
 }
 
 export function buildCategoryEmbed(client, index) {
@@ -175,6 +180,16 @@ export async function buildCategoryRows(client) {
 
 export async function handleMenuButton(interaction) {
   const client = interaction.client;
+  // Pilihan kategori dari select menu (dropdown List Menu).
+  if (interaction.isStringSelectMenu?.()) {
+    const index = Number(interaction.values?.[0]);
+    if (!Number.isInteger(index) || index < 0 || index >= GROUPS.length) return;
+    await interaction.update({
+      embeds: [buildCategoryEmbed(client, index)],
+      components: await buildCategoryRows(client),
+    });
+    return;
+  }
   if (interaction.customId === 'menu:list' || interaction.customId === 'menu:all') {
     await interaction.update({
       embeds: [buildListEmbed()],

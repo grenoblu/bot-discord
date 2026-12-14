@@ -26,7 +26,7 @@ export default {
           ? handleSessionStopInteraction
           : interaction.isButton() && interaction.customId.startsWith('music:')
             ? handleMusicButton
-            : interaction.isButton() && interaction.customId.startsWith('menu:')
+            : interaction.customId.startsWith('menu:')
               ? handleMenuButton
               : null;
       if (handler) {
