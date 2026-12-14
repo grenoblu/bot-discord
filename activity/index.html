@@ -617,6 +617,94 @@
   .comment-list { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.25) transparent; }
   .comment-list::-webkit-scrollbar { width: 6px; }
   .comment-list::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.22); border-radius: 999px; }
+  /* Refinement v2 — resep frosted-glass: fill datar bertingkat
+     (chrome tipis vs panel berat), hairline edge lebih terang dari fill,
+     specular ring, shadow berlapis; blur hanya di permukaan besar. */
+  :root {
+    --glass-shadow: 0 8px 32px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(0, 0, 0, 0.18);
+    --glass-edge: rgba(255, 255, 255, 0.20);
+  }
+  header {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.18);
+    backdrop-filter: blur(14px) saturate(160%);
+    -webkit-backdrop-filter: blur(14px) saturate(160%);
+    box-shadow: var(--glass-shadow);
+  }
+  .panel {
+    background: rgba(14, 14, 22, 0.42);
+    border-color: var(--glass-edge);
+    backdrop-filter: blur(22px) saturate(155%);
+    -webkit-backdrop-filter: blur(22px) saturate(155%);
+    box-shadow: var(--glass-shadow);
+  }
+  .diagnostics {
+    background: rgba(14, 14, 22, 0.40);
+    border-color: var(--glass-edge);
+    backdrop-filter: blur(18px) saturate(155%);
+    -webkit-backdrop-filter: blur(18px) saturate(155%);
+    box-shadow: var(--glass-shadow);
+  }
+  #syncInfo {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.16);
+    backdrop-filter: blur(12px) saturate(150%);
+    -webkit-backdrop-filter: blur(12px) saturate(150%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 6px 20px rgba(0, 0, 0, 0.22);
+  }
+  #status {
+    background: rgba(0, 0, 0, 0.22);
+    backdrop-filter: blur(10px) saturate(150%);
+    -webkit-backdrop-filter: blur(10px) saturate(150%);
+  }
+  .brand-mark {
+    background: #0a84ff;
+    box-shadow: 0 6px 16px rgba(10, 132, 255, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  }
+  .btn-primary {
+    background: #0a84ff;
+    box-shadow: 0 6px 18px rgba(10, 132, 255, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  }
+  .btn-ghost, .quick-row button {
+    background: rgba(255, 255, 255, 0.08);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .stage-btn {
+    background: rgba(20, 20, 28, 0.50);
+    backdrop-filter: blur(12px) saturate(150%);
+    -webkit-backdrop-filter: blur(12px) saturate(150%);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  }
+  .stage-btn.active { background: #0a84ff; }
+  .toast {
+    background: rgba(24, 24, 34, 0.55);
+    border-color: rgba(255, 255, 255, 0.22);
+    backdrop-filter: blur(24px) saturate(165%);
+    -webkit-backdrop-filter: blur(24px) saturate(165%);
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  }
+  .stopped-card {
+    background: rgba(20, 20, 28, 0.50);
+    backdrop-filter: blur(28px) saturate(155%);
+    -webkit-backdrop-filter: blur(28px) saturate(155%);
+  }
+  .comment { background: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.10); }
+  .comment.mine { background: rgba(10, 132, 255, 0.30); border-color: rgba(255, 255, 255, 0.20); }
+  /* Specular edge: cahaya menangkap rim atas-kiri kaca, jatuh di kanan-bawah. */
+  header, .panel, .diagnostics, .toast, .stopped-card { position: relative; }
+  header::before, .panel::before, .diagnostics::before, .toast::before, .stopped-card::before {
+    content: "";
+    position: absolute; inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.65), rgba(255, 255, 255, 0) 40%, rgba(255, 255, 255, 0) 62%, rgba(255, 255, 255, 0.22));
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    pointer-events: none;
+  }
   @media (prefers-reduced-transparency: reduce) {
     header, .panel, .btn-ghost, .toast, .diagnostics, #syncInfo {
       background: rgba(28, 28, 36, 0.92);
