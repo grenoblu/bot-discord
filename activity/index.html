@@ -920,6 +920,66 @@
   .quick-row button, .comment-actions button { background: rgba(28, 28, 38, 0.85); }
   /* Sheen blend dimatikan: mix-blend di atas video ikut mahal. */
   header::after, .panel::after, .diagnostics::after, .toast::after, .stopped-card::after { display: none; }
+
+  /* Live-chat standar: baris pesan flat tanpa kartu per pesan,
+     chrome minimal di sekelilingnya — seperti YouTube/Twitch/Discord. */
+  header {
+    background: transparent; border: none; box-shadow: none;
+    padding: 4px 2px 12px;
+  }
+  #status { background: transparent; border: none; box-shadow: none; padding: 0; font-weight: 500; }
+  #syncInfo {
+    background: transparent; border: none; box-shadow: none;
+    font-family: var(--sans); font-weight: 500;
+    padding: 8px 2px 10px;
+  }
+  .panel-quiet { background: transparent; border: none; box-shadow: none; padding: 2px 0 0; }
+  .diagnostics {
+    background: transparent; border: none; border-top: 1px solid rgba(255, 255, 255, 0.08);
+    box-shadow: none; border-radius: 0;
+  }
+  .comments-head {
+    font-family: var(--sans); text-transform: none; letter-spacing: 0;
+    font-size: 13px; font-weight: 650; color: var(--text);
+  }
+  .comment-list { gap: 2px; scroll-behavior: auto; }
+  header::before, .diagnostics::before { display: none; }
+  .comment {
+    background: transparent; border: none; box-shadow: none;
+    border-radius: 12px; padding: 6px 8px;
+    animation-duration: 0.16s;
+  }
+  .comment:hover { background: rgba(255, 255, 255, 0.045); }
+  .comment.mine { background: rgba(10, 132, 255, 0.12); }
+  .comment.is-pinned { border-left-color: transparent; box-shadow: inset 3px 0 0 rgba(255, 214, 10, 0.85); }
+  .comment.grouped { padding-top: 1px; padding-bottom: 1px; }
+  .ctext { font-size: 14px; color: rgba(245, 245, 247, 0.94); }
+  .cname { font-size: 13px; }
+  .ctime { font-family: var(--sans); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .pavatar, .pavatar-fallback { width: 34px; height: 34px; }
+  .pavatar { border-color: rgba(255, 255, 255, 0.35); box-shadow: none; }
+  .pavatar-fallback { border-color: rgba(255, 255, 255, 0.35); font-size: 13px; }
+  .system-message {
+    background: transparent; border: none;
+    padding: 8px 0 2px; font-weight: 500;
+  }
+  .emoji-toggle {
+    width: 38px; height: 38px; flex: none;
+    border-radius: 999px; border: none; background: transparent;
+    font-size: 19px; line-height: 1; cursor: pointer; touch-action: manipulation;
+  }
+  .emoji-toggle:active { transform: scale(0.94); }
+  #commentSend {
+    width: 38px; height: 38px; flex: none; padding: 0;
+    display: grid; place-items: center; font-size: 17px;
+  }
+  #commentSend:disabled { opacity: 0.35; box-shadow: none; filter: none; }
+  .new-msg-pill { bottom: 84px; box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4); }
+  .quick-row button {
+    width: 32px; height: 32px; padding: 0;
+    display: grid; place-items: center; font-size: 16px;
+    background: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.10);
+  }
 </style>
 </head>
 <body>
@@ -963,7 +1023,7 @@
 
     <aside class="comments-col panel liquid-spec">
       <div id="avatarStrip" class="avatar-strip" hidden></div>
-      <div class="comments-head"><span>💬 Komentar</span><span id="commentCount" class="comment-count"></span></div>
+      <div class="comments-head"><span>Live chat</span><span id="commentCount" class="comment-count"></span></div>
       <div id="pinnedBar" class="pinned-bar" hidden>
         <span class="pin-label">📌 Disematkan</span>
         <span id="pinnedText" class="pinned-text"></span>
@@ -974,12 +1034,11 @@
         <span id="meName" class="me-name">Kamu</span>
         <button id="authBtn" class="btn-ghost auth-btn" type="button">🔐 Hubungkan Discord</button>
       </div>
-      <div id="authDiag" class="auth-diag">Login: belum dicoba</div>
       <div id="commentList" class="comment-list">
         <div class="comment-empty">Belum ada komentar. Jadi yang pertama!</div>
       </div>
       <button id="newMsgPill" class="new-msg-pill" type="button" hidden>↓ Pesan baru</button>
-      <div class="quick-row" id="quickRow">
+      <div class="quick-row" id="quickRow" hidden>
         <button type="button" data-emoji="😂" aria-label="kirim 😂">😂</button>
         <button type="button" data-emoji="🔥" aria-label="kirim 🔥">🔥</button>
         <button type="button" data-emoji="❤️" aria-label="kirim ❤️">❤️</button>
@@ -992,8 +1051,9 @@
         <button id="replyCancel" type="button" aria-label="Batalkan balasan">×</button>
       </div>
       <div class="row comment-input-row">
+        <button id="emojiToggleBtn" class="emoji-toggle" type="button" aria-label="Emoji">😊</button>
         <input id="commentInput" type="text" maxlength="300" placeholder="Tulis komentar…" autocomplete="off" />
-        <button id="commentSend" class="btn-primary" type="button">Kirim</button>
+        <button id="commentSend" class="btn-primary" type="button" aria-label="Kirim" disabled>↑</button>
       </div>
     </aside>
   </div>
@@ -1066,6 +1126,7 @@ const replyTextEl = document.getElementById('replyText');
 const replyCancelEl = document.getElementById('replyCancel');
 const newMsgPillEl = document.getElementById('newMsgPill');
 const meNameEl = document.getElementById('meName');
+const meRowEl = document.getElementById('meRow');
 let myName = 'Kamu';
 let myUserId = null;
 let myAvatarHash = null;
@@ -2233,6 +2294,7 @@ document.getElementById('urlBtn').addEventListener('click', () => loadVideo(urlE
 commentSendBtn?.addEventListener('click', () => {
   sendComment(commentInputEl.value);
   commentInputEl.value = '';
+  syncSendState();
   commentInputEl.focus();
 });
 commentInputEl?.addEventListener('keydown', (e) => {
@@ -2240,7 +2302,18 @@ commentInputEl?.addEventListener('keydown', (e) => {
   e.preventDefault();
   sendComment(commentInputEl.value);
   commentInputEl.value = '';
+  syncSendState();
 });
+commentInputEl?.addEventListener('input', syncSendState);
+document.getElementById('emojiToggleBtn')?.addEventListener('click', () => {
+  const tray = document.getElementById('quickRow');
+  if (tray) tray.hidden = !tray.hidden;
+  commentInputEl?.focus();
+});
+function syncSendState() {
+  if (commentSendBtn) commentSendBtn.disabled = !commentInputEl?.value.trim();
+}
+syncSendState();
 document.getElementById('quickRow')?.addEventListener('click', (e) => {
   const btn = e.target.closest?.('button[data-emoji]');
   if (btn) sendComment(btn.dataset.emoji);
@@ -2354,6 +2427,8 @@ function applyMyIdentity(person) {
   myAvatarHash = typeof person.avatar === 'string' && person.avatar ? person.avatar : myAvatarHash;
   if (meNameEl) { meNameEl.hidden = false; meNameEl.textContent = myName; }
   if (authBtnEl && myUserId) authBtnEl.hidden = true;
+  // Identitas terverifikasi: baris "Komentar sebagai" tidak lagi tampil.
+  if (meRowEl && myUserId) meRowEl.hidden = true;
   try {
     if (myUserId) localStorage.setItem('nobarMeId', myUserId);
     localStorage.setItem('nobarMeName', myName);
