@@ -125,6 +125,29 @@
   }
   #enableBtn:hover { background: rgba(28, 31, 38, 0.92); }
 
+  /* ---------- stopped overlay ---------- */
+  .stopped-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(5, 6, 8, 0.78);
+    border-radius: 10px;
+    z-index: 11;
+  }
+  .stopped-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    text-align: center;
+    max-width: 320px;
+  }
+  .stopped-card strong { font-size: 16px; color: var(--stop); }
+  .stopped-card span { font-size: 13px; color: var(--muted); line-height: 1.5; }
+
   /* ---------- sync ticker ---------- */
   #syncInfo {
     display: flex;
@@ -234,6 +257,13 @@
   <section class="stage">
     <video id="player" controls muted playsinline preload="auto"></video>
     <button id="enableBtn" hidden>Klik untuk mulai nonton</button>
+    <div id="stoppedOverlay" class="stopped-overlay" hidden>
+      <div class="stopped-card">
+        <strong>Sesi dihentikan host</strong>
+        <span>Sesi nobar sudah dihentikan. Tutup layar Activity ini dengan tombol × di kanan atas frame Discord.</span>
+        <button id="closeActivityBtn" class="btn-primary" type="button">Tutup Activity</button>
+      </div>
+    </div>
   </section>
   <div id="syncInfo" data-mode="idle">Belum ada video dipilih</div>
 
@@ -282,6 +312,8 @@ const statusEl = document.getElementById('status');
 const syncEl = document.getElementById('syncInfo');
 const participantsEl = document.getElementById('participants');
 const enableBtn = document.getElementById('enableBtn');
+const stoppedOverlay = document.getElementById('stoppedOverlay');
+const closeActivityBtn = document.getElementById('closeActivityBtn');
 const urlEl = document.getElementById('urlInput');
 
 const urlParams = new URLSearchParams(location.search);
@@ -353,6 +385,15 @@ function destroyHls() {
   try { hlsPlayer.destroy(); } catch {}
   hlsPlayer = null;
 }
+
+// Tutup frame Activity lewat SDK bila tersedia. Di client yang SDK-nya
+// gagal dimuat/ready timeout (sering di Android), close() tidak bisa
+// dipanggil sama sekali — overlay berhenti yang terlihat adalah jalur
+// terakhirnya, peserta menutup manual lewat tombol × frame Discord.
+function tryCloseActivity() {
+  try { sdkInstance?.close(); } catch {}
+}
+closeActivityBtn?.addEventListener('click', tryCloseActivity);
 
 // Pasang sumber ke <video>: untuk HLS pakai hls.js bila didukung
 // browser, selain itu biarkan native (Safari). Mengembalikan true
@@ -471,13 +512,21 @@ function suppressPostBriefly() {
 function applyState(state) {
   if (!state) return;
   if (state.stopped) {
-    // /nobarstop dari bot: hentikan sesi ini di semua peserta
+    // /nobarstop dari bot: hentikan sesi ini di semua peserta.
+    // Video dibersihkan (bukan cuma pause) dan overlay berhenti
+    // ditampilkan; frame ditutup lewat SDK bila bisa, kalau tidak
+    // peserta menutup manual dari overlay/tombol × frame.
     destroyHls();
-    setSync(state.title ? `Sesi dihentikan: ${state.title}` : 'Sesi nobar dihentikan host', 'stopped');
+    currentUrl = '';
+    currentFallbackUrl = '';
+    fallbackTried = false;
+    resetPlayerSize();
     try { video.pause(); } catch {}
-    if (inDiscord && sdkInstance) {
-      try { sdkInstance.close(); } catch {}
-    }
+    video.removeAttribute('src');
+    try { video.load(); } catch {}
+    if (stoppedOverlay) stoppedOverlay.hidden = false;
+    setSync(state.title ? `Sesi dihentikan: ${state.title}` : 'Sesi nobar dihentikan host', 'stopped');
+    tryCloseActivity();
     return;
   }
   if (Date.now() < localOverrideUntil) {
@@ -486,6 +535,7 @@ function applyState(state) {
     return;
   }
   if (!state.videoUrl) {
+    if (stoppedOverlay) stoppedOverlay.hidden = true;
     // State dikosongkan bot (/nobar baru tanpa query/hasil): jangan tampilkan video lama
     if (currentUrl) {
       currentUrl = '';
@@ -508,6 +558,7 @@ function applyState(state) {
   setSync(state.title ? `${state.title} — ${syncText}` : syncText, state.playing ? 'playing' : 'paused');
 
   if (state.fallbackUrl !== undefined) currentFallbackUrl = state.fallbackUrl || '';
+  if (stoppedOverlay) stoppedOverlay.hidden = true;
   if (state.videoUrl && state.videoUrl !== currentUrl) {
     currentUrl = state.videoUrl;
     srcRetries = 0;
@@ -535,13 +586,28 @@ function applyState(state) {
 async function poll() {
   const targets = rooms.length ? rooms : (room ? [room] : []);
   if (!targets.length) return;
+  // Cek SEMUA kandidat room, bukan berhenti di yang pertama punya state:
+  // state stopped di room mana pun harus menang atas state playing basi
+  // di room lain (mis. room guild yang ikut tertimpa postState peserta).
+  let firstState = null;
+  let firstRoom = null;
   for (const r of targets) {
     try {
       const res = await fetch(`${apiBase()}/nobar?room=${encodeURIComponent(r)}`, { cache: 'no-store' });
       if (!res.ok) continue;
       const data = await res.json();
-      if (data.state) { applyState(data.state); updateDebug(`state@${r.slice(0, 10)}`); break; }
+      if (!data.state) continue;
+      if (data.state.stopped) {
+        applyState(data.state);
+        updateDebug(`stopped@${r.slice(0, 10)}`);
+        return;
+      }
+      if (!firstState) { firstState = data.state; firstRoom = r; }
     } catch { /* abaikan gagal poll room ini, coba kandidat berikutnya */ }
+  }
+  if (firstState) {
+    applyState(firstState);
+    updateDebug(`state@${firstRoom.slice(0, 10)}`);
   }
 }
 
