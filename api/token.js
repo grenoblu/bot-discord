@@ -17,7 +17,7 @@ export default async function handler(req, res) {
   if (req.method === 'OPTIONS') return res.status(204).end();
   if (req.method !== 'POST') return res.status(405).json({ error: 'method not allowed' });
 
-  const { code } = jsonBody(req);
+  const { code, redirect_uri: bodyRedirectUri } = jsonBody(req);
   if (!code) return res.status(400).json({ error: 'code required' });
 
   const clientId = process.env.DISCORD_CLIENT_ID || process.env.CLIENT_ID;
@@ -46,10 +46,11 @@ export default async function handler(req, res) {
   // Pola resmi (tutorial Discord): token exchange TANPA redirect_uri
   // untuk code dari alur RPC embedded. Sebagian client/perilaku server
   // baru tetap menuntut redirect_uri yang sama dengan yang terdaftar —
-  // bila Discord memintanya secara eksplisit, ulangi sekali dengan
-  // redirect placeholder resmi (https://127.0.0.1).
-  let attempt = await exchange();
-  if (!attempt.ok && /redirect_uri/i.test(attempt.data?.error_description ?? attempt.data?.message ?? '')) {
+  // bila frontend mengirimnya, pakai itu dulu; bila Discord memintanya
+  // secara eksplisit, ulangi sekali dengan redirect placeholder resmi.
+  const preferredRedirect = typeof bodyRedirectUri === 'string' && bodyRedirectUri ? bodyRedirectUri : null;
+  let attempt = await exchange(preferredRedirect ?? undefined);
+  if (!attempt.ok && !preferredRedirect && /redirect_uri/i.test(attempt.data?.error_description ?? attempt.data?.message ?? '')) {
     attempt = await exchange('https://127.0.0.1');
   }
   if (!attempt.ok) {

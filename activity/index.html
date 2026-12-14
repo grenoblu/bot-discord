@@ -1414,23 +1414,39 @@ async function tryAuthenticate(sdk) {
     }
     setAuthDiag('authorize… (klik Authorize bila muncul popup)');
     const attempt = (async () => {
-      // Pola resmi Discord: authorize TANPA redirect_uri (alur RPC
-      // menolaknya), prompt 'none'; redirect URI di portal cukup
-      // placeholder apa pun (mis. https://127.0.0.1) — SDK/client yang
-      // mengurus pengalihan internalnya.
-      const { code } = await sdk.commands.authorize({
-        client_id: clientId,
-        response_type: 'code',
-        state: syncClientId,
-        prompt: 'none',
-        scope: ['identify'],
-      });
-      if (!code) { setAuthDiag('no-code'); return null; }
+      // Perilaku authorize berbeda antar client: tanpa redirect_uri ada
+      // yang melempar Missing "redirect_uri", dengan origin discordsays
+      // ditolak "cannot be used in RPC flow". Kandidat dicoba berurutan
+      // (placeholder resmi tutorial dulu); yang berhasil dipakai lagi
+      // persis sama di token exchange.
+      const redirectCandidates = ['https://127.0.0.1', location.origin, 'https://discord.com/auth'];
+      let code = null;
+      let usedRedirect = null;
+      let lastError = null;
+      for (const redirectUri of redirectCandidates) {
+        try {
+          setAuthDiag(`authorize(${redirectUri})…`);
+          const res = await sdk.commands.authorize({
+            client_id: clientId,
+            response_type: 'code',
+            state: syncClientId,
+            prompt: 'none',
+            scope: ['identify'],
+            redirect_uri: redirectUri,
+          });
+          if (res?.code) { code = res.code; usedRedirect = redirectUri; break; }
+          lastError = new Error('authorize tanpa code');
+        } catch (error) {
+          lastError = error;
+          setAuthDiag(`authorize(${redirectUri}) gagal: ${String(error?.message || error).slice(0, 80)}`);
+        }
+      }
+      if (!code) throw lastError ?? new Error('authorize gagal');
       setAuthDiag('token…');
       const res = await fetch(`${apiBase()}/token`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code }),
+        body: JSON.stringify({ code, redirect_uri: usedRedirect }),
       });
       setAuthDiag(`token:${res.status}`);
       if (!res.ok) return null;
