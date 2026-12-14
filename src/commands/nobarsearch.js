@@ -13,10 +13,10 @@ export default {
     .addStringOption((option) =>
       option
         .setName('query')
-        .setDescription('judul yang dicari')
+        .setDescription('judul yang dicari, atau URL halaman LK21 langsung')
         .setRequired(true)
         .setMinLength(1)
-        .setMaxLength(100),
+        .setMaxLength(300),
     )
     .addStringOption((option) =>
       option

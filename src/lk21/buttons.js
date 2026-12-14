@@ -717,8 +717,23 @@ export async function handleNobarInteraction(interaction) {
   }
 }
 
+// Query /nobarsearch berupa URL halaman penuh (satu token http(s))
+// diperlakukan sebagai target detail langsung.
+function parseDirectUrl(query) {
+  if (!query || /\s/.test(query)) return null;
+  try {
+    const u = new URL(query);
+    return u.protocol === 'http:' || u.protocol === 'https:' ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
 // Dipakai /nobarlatest dan /nobarsearch: ambil halaman pertama, render
 // katalog. Search API bisa belasan detik, jadi wajib deferReply.
+// Khusus /nobarsearch dengan query berupa URL halaman langsung
+// (mis. tautan dari situs LK21), halaman itu dibuka sebagai detail —
+// pencarian kata kunci memang tidak mengindeks semua host/slug.
 export async function startCatalog(interaction, { mode, type, query = null, apiPage = 1, limit = 8 } = {}) {
   await interaction.deferReply();
   const state = {
@@ -736,6 +751,55 @@ export async function startCatalog(interaction, { mode, type, query = null, apiP
     detail: null,
   };
 
+  const directUrl = mode === 'search' ? parseDirectUrl(state.query) : null;
+  if (directUrl) {
+    await interaction.editReply({
+      embeds: [loadingEmbed('Membuka halaman dari link…')],
+    }).catch(() => {});
+    let detail;
+    try {
+      detail = await getDetail(directUrl);
+    } catch (error) {
+      console.warn(`nobarlk: detail dari URL langsung gagal:`, error.message);
+      return interaction.editReply({
+        embeds: [errorEmbed(`Halaman dari link itu gagal dimuat dari API. Coba lagi sebentar lagi ya.`)],
+        components: [],
+      });
+    }
+    // Slug tidak dikenal oleh API menghasilkan halaman generik tanpa
+    // server/episode sama sekali — itu bukan judul yang valid.
+    if (!detail.servers?.length && !detail.episodes?.length) {
+      return interaction.editReply({
+        embeds: [errorEmbed('Halaman itu tidak ditemukan di katalog API. Periksa kembali link-nya ya.')],
+        components: [],
+      });
+    }
+    state.detail = {
+      listing: {
+        title: detail.title,
+        url: directUrl,
+        kind: detail.episodes?.length ? 'series' : 'movie',
+        year: detail.year ?? null,
+        rating: detail.rating ?? null,
+        poster: detail.poster ?? null,
+        season: null,
+        duration: detail.duration ?? null,
+        quality: detail.quality ?? null,
+        episodes: detail.episodes?.length ?? null,
+      },
+      detail,
+      detailError: null,
+      episodeIndex: null,
+      episodeDetail: null,
+      episodeDetailError: null,
+      server: null,
+      sessionId: null,
+      starting: false,
+    };
+    const token = remember(state);
+    return interaction.editReply(renderDetail(state, token));
+  }
+
   await interaction.editReply({
     embeds: [loadingEmbed(mode === 'search'
       ? `Mencari "${truncate(state.query, 80)}" di katalog Midnight Cinema…`
@@ -751,7 +815,7 @@ export async function startCatalog(interaction, { mode, type, query = null, apiP
   }
   if (!items.length) {
     const msg = mode === 'search'
-      ? `API tidak mengembalikan hasil untuk "${truncate(state.query, 80)}". Coba kata kunci lain ya.`
+      ? `API tidak mengembalikan hasil untuk "${truncate(state.query, 80)}". Coba kata kunci lain, atau tempel URL halaman LK21-nya langsung ya.`
       : 'Halaman katalog ini kosong dari API.';
     return interaction.editReply({ embeds: [errorEmbed(msg)], components: [] });
   }
