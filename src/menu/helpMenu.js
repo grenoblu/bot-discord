@@ -1,70 +1,128 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from 'discord.js';
+import os from 'node:os';
 
-const VERSION = '0.1.0';
+const VERSION = '1.0.0';
 const MENU1_IMAGE = 'https://i.pinimg.com/736x/ef/08/49/ef08491c6b1baccac481ff470cc987a8.jpg';
 const MENU1_THUMBNAIL = 'https://i.pinimg.com/736x/77/ac/c2/77acc210d0cad894656d4d6467adace9.jpg';
 const LIST_MENU_IMAGE = 'https://i.pinimg.com/736x/30/b0/01/30b001f5ef924faaefb81f33d03a3364.jpg';
-let developerName = null;
+// Fallback bila fetch owner aplikasi gagal (id Discord owner bot).
+const FALLBACK_OWNER = { username: 'cx corps', id: '1566661053709033549' };
+let developer = null;
 
-async function getDeveloperName(client) {
-  if (developerName) return developerName;
+async function getDeveloper(client) {
+  if (developer) return developer;
   try {
     const app = await client.application?.fetch();
-    developerName = app?.owner?.username ?? 'cx corps';
+    developer = app?.owner?.id
+      ? { username: app.owner.username ?? 'cx corps', id: app.owner.id }
+      : FALLBACK_OWNER;
   } catch {
-    developerName = 'cx corps';
+    developer = FALLBACK_OWNER;
   }
-  return developerName;
+  return developer;
+}
+
+function ownerUrl(id) {
+  return `https://discord.com/users/${id}`;
+}
+
+function formatUptime(totalSeconds) {
+  const s = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  return `${h}H ${m}M ${sec}S`;
+}
+
+function memoryUsagePercent() {
+  const total = os.totalmem();
+  if (!total) return 0;
+  return Math.round((1 - os.freemem() / total) * 100);
+}
+
+function footerYear() {
+  return new Date().getFullYear();
 }
 
 export async function buildMainMenu(client, username) {
-  const dev = await getDeveloperName(client);
+  const pluginCount = client.commands?.size ?? 0;
   const description = [
-    `>— Ola' ${username} ‹🪐› 私はCxCorpsスクリプトバージョン${VERSION}です`,
+    'Cx Corps',
+    `v${VERSION} · ${pluginCount} plugins`,
+    `Halo ${username}`,
+    'Aku Adalah Cx Corps',
     '',
-    '**《 ✱ ━━━━━━━━━━━━━━━━━━━━━ 〉**',
-    `**⥏ 𝘋𝘦𝘷𝘦𝘭𝘰𝘱𝘦𝘳 : @${dev}**`,
-    `**⥏ 𝘝𝘦𝘳𝘴𝘪𝘰𝘯 : ${VERSION}**`,
-    '**⥏ 𝘓𝘪𝘣𝘢𝘳𝘺 : discord.js**',
+    '*⌜ System Info ⌟*',
     '',
-    '> ♮ Please Select The Button Below.',
+    `*▧ Uptime :* ${formatUptime(process.uptime())}`,
+    `*▧ OS :* ${process.platform}`,
+    `*▧ Memory Usage :* ${memoryUsagePercent()}%`,
+    `*▧ NodeJS Version :* ${process.version}`,
+    `*▧ Plugin :* ${pluginCount}`,
     '',
-    '**© Cx Corps - 2026**',
+    `Cx Corps — ${footerYear()}`,
   ].join('\n');
 
-  const embed = new EmbedBuilder()
+  return new EmbedBuilder()
     .setColor(0x5865f2)
     .setDescription(description)
     .setImage(MENU1_IMAGE)
     .setThumbnail(MENU1_THUMBNAIL);
-  return embed;
 }
 
-export function buildAllMenuRow() {
+function ownerButtonRow(devId) {
   return new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId('menu:all').setEmoji('🍁').setStyle(ButtonStyle.Primary),
+    new ButtonBuilder()
+      .setLabel('Owner')
+      .setEmoji('👑')
+      .setStyle(ButtonStyle.Link)
+      .setURL(ownerUrl(devId)),
   );
 }
 
-export function buildBackRow() {
+function backRow() {
   return new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId('menu:back').setEmoji('❄️').setStyle(ButtonStyle.Primary),
+    new ButtonBuilder()
+      .setCustomId('menu:back')
+      .setLabel('Back Menu Utama')
+      .setEmoji('❄️')
+      .setStyle(ButtonStyle.Primary),
   );
 }
+
+// Menu utama: tombol List Menu, lalu Owner di bawahnya.
+export async function buildMainRows(client) {
+  const dev = await getDeveloper(client);
+  return [
+    new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setCustomId('menu:list')
+        .setLabel('List Menu')
+        .setEmoji('🍁')
+        .setStyle(ButtonStyle.Primary),
+    ),
+    ownerButtonRow(dev.id),
+  ];
+}
+
+// Kompatibilitas nama lama (dipakai help.js sebelumya).
+export const buildAllMenuRow = buildMainRows;
+export const buildBackRow = async (client) => {
+  const dev = await getDeveloper(client);
+  return [backRow(), ownerButtonRow(dev.id)];
+};
 
 const GROUPS = [
   { title: 'Musik', names: ['play', 'skip', 'stop'] },
+  { title: 'Nobar', names: ['nobar', 'nobarlatest', 'nobarsearch', 'nobarlist', 'nobarinfo', 'nobarstop'] },
   { title: 'Info', names: ['ping', 'help', 'serverinfo', 'userinfo'] },
-  { title: 'Media', names: ['rule34', 'nobar', 'nobarstop'] },
+  { title: 'Media', names: ['rule34'] },
 ];
 
-export function buildListEmbed(client) {
-  const lines = ['> **‹🍁› : R A N D O M M E N U**', ''];
-  for (const name of GROUPS.flatMap((g) => g.names)) {
-    const cmd = client.commands.get(name);
-    if (cmd) lines.push(`***﹝▢ /${cmd.data.name}*** — ${cmd.data.description}`);
-  }
-  lines.push('', '> **© Cx Corps V0.1.0 - 2026**');
+export function buildListEmbed() {
+  const lines = ['*⌜ List Menu ⌟*', ''];
+  for (const group of GROUPS) lines.push(`• Menu ${group.title}`);
+  lines.push('', `Cx Corps — ${footerYear()}`);
   return new EmbedBuilder()
     .setColor(0x5865f2)
     .setDescription(lines.join('\n'))
@@ -72,11 +130,62 @@ export function buildListEmbed(client) {
     .setThumbnail(LIST_MENU_IMAGE);
 }
 
+export async function buildListRows(client) {
+  const dev = await getDeveloper(client);
+  const categoryRow = new ActionRowBuilder();
+  GROUPS.forEach((group, index) => {
+    categoryRow.addComponents(
+      new ButtonBuilder()
+        .setCustomId(`menu:cat:${index}`)
+        .setLabel(`Menu ${group.title}`)
+        .setStyle(ButtonStyle.Secondary),
+    );
+  });
+  return [backRow(), categoryRow, ownerButtonRow(dev.id)];
+}
+
+export function buildCategoryEmbed(client, index) {
+  const group = GROUPS[index] ?? GROUPS[0];
+  const lines = [`*⌜ Menu ${group.title} ⌟*`, ''];
+  for (const name of group.names) {
+    const cmd = client.commands?.get(name);
+    if (cmd) lines.push(`› /${cmd.data.name} — ${cmd.data.description}`);
+  }
+  lines.push('', `Cx Corps — ${footerYear()}`);
+  return new EmbedBuilder()
+    .setColor(0x5865f2)
+    .setDescription(lines.join('\n'))
+    .setImage(MENU1_IMAGE)
+    .setThumbnail(LIST_MENU_IMAGE);
+}
+
+export async function buildCategoryRows(client) {
+  const dev = await getDeveloper(client);
+  return [backRow(), ownerButtonRow(dev.id)];
+}
+
 export async function handleMenuButton(interaction) {
-  if (interaction.customId === 'menu:all') {
-    await interaction.update({ embeds: [buildListEmbed(interaction.client)], components: [buildBackRow()] });
+  const client = interaction.client;
+  if (interaction.customId === 'menu:list' || interaction.customId === 'menu:all') {
+    await interaction.update({
+      embeds: [buildListEmbed()],
+      components: await buildListRows(client),
+    });
   } else if (interaction.customId === 'menu:back') {
-    const embed = await buildMainMenu(interaction.client, interaction.user.username);
-    await interaction.update({ embeds: [embed], components: [buildAllMenuRow()] });
+    const embed = await buildMainMenu(client, interaction.user.username);
+    await interaction.update({ embeds: [embed], components: await buildMainRows(client) });
+  } else if (interaction.customId.startsWith('menu:cat:')) {
+    const index = Number(interaction.customId.slice('menu:cat:'.length));
+    if (!Number.isInteger(index) || index < 0 || index >= GROUPS.length) {
+      await interaction.update({
+        embeds: [buildListEmbed()],
+        components: await buildListRows(client),
+      });
+      return;
+    }
+    await interaction.update({
+      embeds: [buildCategoryEmbed(client, index)],
+      components: await buildCategoryRows(client),
+    });
   }
 }
