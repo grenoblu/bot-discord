@@ -322,7 +322,7 @@
     font-size: 12px; color: var(--muted);
   }
   .me-name { color: var(--accent); font-weight: 700; }
-  #meSelect {
+  #meNameInput {
     flex: 1; min-width: 150px;
     padding: 7px 10px; border-radius: 8px;
     border: 1px solid var(--line); background: var(--bg); color: var(--text);
@@ -394,9 +394,7 @@
       <div class="me-row" id="meRow">
         <span>Komentar sebagai:</span>
         <span id="meName" class="me-name" hidden></span>
-        <select id="meSelect" aria-label="Pilih nama kamu dari peserta">
-          <option value="" selected>Pilih nama kamu…</option>
-        </select>
+        <input id="meNameInput" type="text" maxlength="40" placeholder="Nama kamu…" autocomplete="off" />
       </div>
       <div id="commentList" class="comment-list">
         <div class="comment-empty">Belum ada komentar. Jadi yang pertama!</div>
@@ -471,12 +469,20 @@ const commentSendBtn = document.getElementById('commentSend');
 const commentCountEl = document.getElementById('commentCount');
 const toastWrapEl = document.getElementById('toastWrap');
 const landscapeBtn = document.getElementById('landscapeBtn');
-const meSelectEl = document.getElementById('meSelect');
+const meNameInputEl = document.getElementById('meNameInput');
 const meNameEl = document.getElementById('meName');
 let myName = 'Anon';
 let myUserId = null;
 let myAvatarHash = null;
 let lastParticipants = [];
+// Nama ketikan manual tersimpan dipakai lagi sesi berikutnya.
+try {
+  const savedName = localStorage.getItem('nobarMeName');
+  if (savedName) {
+    myName = savedName.slice(0, 40);
+    if (meNameInputEl) meNameInputEl.value = myName;
+  }
+} catch { /* storage tidak tersedia */ }
 let bestRoom = null;
 const commentSeqByRoom = new Map();
 const seenCommentIds = new Set();
@@ -1129,6 +1135,8 @@ function showToast(c) {
 }
 
 async function sendComment(rawText) {
+  const typed = meNameInputEl && !meNameInputEl.hidden ? meNameInputEl.value.replace(/\s+/g, ' ').trim().slice(0, 40) : '';
+  if (typed) myName = typed;
   const text = String(rawText ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
   if (!text) return;
   const targets = rooms.length ? rooms : (room ? [room] : []);
@@ -1179,6 +1187,7 @@ function startSync() {
   setInterval(poll, 1500);
   pollComments();
   setInterval(pollComments, 2500);
+  setInterval(() => { refreshParticipants(); }, 15000);
   // Posting posisi berkala HANYA oleh leader sinkron (writer state
   // terakhir), atau takeover oleh client yang sedang memutar bila
   // leader hilang (anchor basi >20 detik). Client lain tidak memposting
@@ -1320,27 +1329,9 @@ function renderParticipants(list) {
   if (!Array.isArray(list) || !list.length) { participantsEl.textContent = ''; return; }
   lastParticipants = list;
   participantsEl.textContent = list.map((p) => p.global_name || p.username).join(', ');
-  // Isi pemilih "Komentar sebagai" dari roster peserta ASLI (id Discord
-  // mereka dari SDK), kecuali identitas sudah terverifikasi OAuth/SDK.
-  if (meSelectEl && !myUserId) {
-    const savedId = (() => { try { return localStorage.getItem('nobarMeId'); } catch { return null; } })();
-    meSelectEl.replaceChildren();
-    const placeholder = document.createElement('option');
-    placeholder.value = '';
-    placeholder.textContent = 'Pilih nama kamu…';
-    meSelectEl.appendChild(placeholder);
-    for (const p of list) {
-      if (!p?.id) continue;
-      const opt = document.createElement('option');
-      opt.value = p.id;
-      opt.textContent = p.global_name || p.username || p.id;
-      meSelectEl.appendChild(opt);
-    }
-    if (savedId && list.some((p) => p.id === savedId)) {
-      meSelectEl.value = savedId;
-      applyMyIdentity(list.find((p) => p.id === savedId));
-    }
-  }
+  // Satu-satunya peserta di instance ini pasti diri sendiri: langsung
+  // pakai nama + foto profilnya, tanpa memilih apa pun.
+  if (!myUserId && list.length === 1) applyMyIdentity(list[0]);
 }
 
 function applyMyIdentity(person) {
@@ -1349,14 +1340,30 @@ function applyMyIdentity(person) {
   myUserId = person.id ? String(person.id) : myUserId;
   myAvatarHash = typeof person.avatar === 'string' && person.avatar ? person.avatar : myAvatarHash;
   if (meNameEl) { meNameEl.hidden = false; meNameEl.textContent = myName; }
-  if (meSelectEl) meSelectEl.hidden = true;
+  if (meNameInputEl) { meNameInputEl.hidden = true; meNameInputEl.value = myName; }
   try { if (myUserId) localStorage.setItem('nobarMeId', myUserId); } catch {}
 }
 
-meSelectEl?.addEventListener('change', () => {
-  const person = lastParticipants.find((p) => String(p.id) === meSelectEl.value);
-  if (person) applyMyIdentity(person);
+// Ketikan manual (fallback bila SDK tidak memberi identitas apa pun):
+// dipakai langsung dan diingat untuk sesi berikutnya.
+meNameInputEl?.addEventListener('input', () => {
+  const v = meNameInputEl.value.replace(/\s+/g, ' ').trim().slice(0, 40);
+  myName = v || 'Anon';
+  try { localStorage.setItem('nobarMeName', myName); } catch {}
 });
+
+// Roster peserta bisa kosong sesaat di awal — ambil ulang berkala
+// (juga saat update event masuk) supaya nama bisa muncul otomatis.
+async function refreshParticipants() {
+  const sdk = sdkInstance;
+  if (!sdk?.commands) return;
+  try {
+    const getParts = sdk.commands.getInstanceConnectedParticipants || sdk.commands.getActivityInstanceConnectedParticipants;
+    if (!getParts) return;
+    const { participants } = await getParts.call(sdk.commands);
+    renderParticipants(participants);
+  } catch { /* roster opsional */ }
+}
 
 // Upaya login Discord asli (OAuth identify) lewat token exchange server
 // (/api/token). Berhasil hanya bila DISCORD_CLIENT_SECRET diset di
@@ -1435,11 +1442,7 @@ async function initDiscord() {
   setStatus(me ? `Masuk sebagai ${me.global_name || me.username}` : 'Terhubung');
 
   try {
-    const getParts = sdk.commands.getInstanceConnectedParticipants || sdk.commands.getActivityInstanceConnectedParticipants;
-    if (getParts) {
-      const { participants } = await getParts.call(sdk.commands);
-      renderParticipants(participants);
-    }
+    await refreshParticipants();
     if (Events?.ACTIVITY_INSTANCE_PARTICIPANTS_UPDATE) {
       await sdk.subscribe(Events.ACTIVITY_INSTANCE_PARTICIPANTS_UPDATE, (e) => renderParticipants(e.participants));
     }
@@ -1455,7 +1458,7 @@ function playerDebugLine() {
   try {
     const v = video;
     const buf = v.buffered.length ? `${Math.round(v.buffered.start(0))}-${Math.round(v.buffered.end(v.buffered.length - 1))}` : '-';
-    return ` ply:${v.paused ? 'pause' : 'play'} rs:${v.readyState} t:${Math.round(v.currentTime)} buf:${buf} hls:${hlsPlayer ? 'on' : 'off'}${hlsErrorCount ? ` err${hlsErrorCount}:${lastHlsError}` : ''}`;
+    return ` ply:${v.paused ? 'pause' : 'play'} rs:${v.readyState} t:${Math.round(v.currentTime)} buf:${buf} hls:${hlsPlayer ? 'on' : 'off'} parts:${lastParticipants.length}${hlsErrorCount ? ` err${hlsErrorCount}:${lastHlsError}` : ''}`;
   } catch {
     return '';
   }
