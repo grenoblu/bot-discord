@@ -27,7 +27,6 @@
   * { box-sizing: border-box; }
   html, body { min-height: 100%; background: var(--bg); }
   body {
-    padding-bottom: var(--kb, 0px);
     margin: 0;
     font-family: var(--sans);
     background:
@@ -268,19 +267,6 @@
   }
   .quick-row button:hover { border-color: var(--accent); }
   .comment-input-row { margin-top: 2px; }
-  /* Saat keyboard terbuka, bar input yang sedang fokus menempel fixed
-     tepat di atas papan ketik (mengikuti --kb dari visualViewport),
-     jadi tidak ada celah kosong di antaranya. */
-  body.kb-open .comment-input-row:focus-within,
-  body.kb-open .panel-quiet:focus-within {
-    position: fixed; left: 8px; right: 8px;
-    bottom: calc(var(--kb, 0px) + 8px);
-    z-index: 40; margin: 0;
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 12px; padding: 8px;
-    box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.45);
-  }
 
   /* ---------- toast komentar baru ---------- */
   #toastWrap {
@@ -893,41 +879,10 @@ function onViewportResize() {
 window.addEventListener('resize', onViewportResize);
 window.visualViewport?.addEventListener('resize', onViewportResize);
 window.addEventListener('orientationchange', () => setTimeout(fitPlayer, 300));
-// Saat input fokus (keyboard terbuka), pastikan kolomnya terlihat —
-// HANYA bila benar-benar tertutup viewport visual, dan seketika.
-// scrollIntoView tanpa syarat membuat halaman ikut ter-scroll dan
-// bilah teks bawaan keyboard meloncat ke atas layar.
-function ensureInputVisible(el) {
-  try {
-    const rect = el.getBoundingClientRect();
-    const vv = window.visualViewport;
-    const visibleBottom = vv ? vv.height + vv.offsetTop : window.innerHeight;
-    if (rect.bottom > visibleBottom - 4) {
-      window.scrollBy(0, rect.bottom - visibleBottom + 12);
-    }
-  } catch { /* abaikan */ }
-}
-for (const el of [commentInputEl, urlEl]) {
-  el?.addEventListener('focus', () => {
-    setTimeout(() => ensureInputVisible(el), 350);
-  });
-}
-// Tempel ke keyboard: tinggi keyboard (visualViewport yang menyusut)
-// menjadi padding bawah halaman, jadi konten bergeser tepat di atas
-// papan ketik dan tidak ada celah putih di antaranya.
-function updateKeyboardInset() {
-  const vv = window.visualViewport;
-  if (!vv) return;
-  const kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
-  document.documentElement.style.setProperty('--kb', `${kb}px`);
-  document.body.classList.toggle('kb-open', kb > 10);
-  if (kb > 0) {
-    const active = document.activeElement;
-    if (active === commentInputEl || active === urlEl) ensureInputVisible(active);
-  }
-}
-window.visualViewport?.addEventListener('resize', updateKeyboardInset);
-window.addEventListener('orientationchange', () => setTimeout(updateKeyboardInset, 300));
+// Keyboard mobile ditangani native WebView (auto-scroll input fokus +
+// resizes-content): sengaja TIDAK ada JS tambahan di sini — percobaan
+// padding/scroll manual sebelumnya justru bikin lag dan bilah teks
+// keyboard meloncat.
 
 let suppressTimer = 0;
 function suppressPostBriefly() {
