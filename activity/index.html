@@ -415,6 +415,220 @@
     line-height: 1.6;
   }
   [hidden] { display: none !important; }
+
+  /* ========== iOS glassmorphism (override tema; layout & logic tetap) ========== */
+  :root {
+    --sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", "Segoe UI", Roboto, Arial, sans-serif;
+    --mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+    --text: #f5f5f7;
+    --muted: rgba(235, 235, 245, 0.68);
+    --faint: rgba(235, 235, 245, 0.45);
+    --accent: #0a84ff;
+    --accent-soft: rgba(10, 132, 255, 0.18);
+    --accent-ink: #ffffff;
+    --ok: #30d158;
+    --warn: #ff9f0a;
+    --stop: #ff453a;
+    --glass-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.06));
+    --glass-strong: rgba(28, 28, 36, 0.58);
+    --glass-border: rgba(255, 255, 255, 0.16);
+    --glass-shadow: 0 18px 40px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  }
+  body {
+    font-family: var(--sans);
+    font-size: 16px;
+    letter-spacing: -0.01em;
+    -webkit-tap-highlight-color: transparent;
+    text-rendering: optimizeLegibility;
+  }
+  button, input, select { font-family: inherit; }
+  ::selection { background: rgba(10, 132, 255, 0.45); }
+  header {
+    padding: 12px 18px;
+    margin-bottom: 14px;
+    border: 1px solid var(--glass-border);
+    border-radius: 999px;
+    background: var(--glass-bg);
+    backdrop-filter: blur(20px) saturate(170%);
+    -webkit-backdrop-filter: blur(20px) saturate(170%);
+    box-shadow: var(--glass-shadow);
+  }
+  .brand-mark {
+    border-radius: 11px;
+    background: linear-gradient(145deg, #409cff, #0a84ff 55%, #0066d6);
+    color: #fff;
+    box-shadow: 0 6px 16px rgba(10, 132, 255, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  }
+  .brand-name { letter-spacing: 0.01em; font-weight: 700; }
+  .brand-tag {
+    font-family: var(--sans); letter-spacing: 0.02em; text-transform: none;
+    border-left-color: var(--glass-border); font-size: 11px; font-weight: 600;
+  }
+  #status {
+    border-color: var(--glass-border);
+    background: rgba(0, 0, 0, 0.22);
+    backdrop-filter: blur(12px) saturate(160%);
+    -webkit-backdrop-filter: blur(12px) saturate(160%);
+    font-weight: 600;
+  }
+  video {
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 24px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+  }
+  #enableBtn {
+    border-color: rgba(255, 255, 255, 0.28);
+    background: rgba(28, 28, 36, 0.55);
+    color: #fff;
+    backdrop-filter: blur(18px) saturate(170%);
+    -webkit-backdrop-filter: blur(18px) saturate(170%);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+    font-weight: 700;
+  }
+  #enableBtn:hover { background: rgba(44, 44, 54, 0.65); }
+  .stopped-overlay {
+    background: rgba(8, 8, 14, 0.55);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border-radius: 24px;
+  }
+  .stopped-card {
+    background: var(--glass-bg);
+    border: 1px solid var(--glass-border);
+    border-radius: 24px;
+    padding: 20px 18px;
+    box-shadow: var(--glass-shadow);
+    backdrop-filter: blur(20px) saturate(170%);
+    -webkit-backdrop-filter: blur(20px) saturate(170%);
+  }
+  #syncInfo {
+    font-family: var(--sans);
+    font-size: 13px; font-weight: 600;
+    background: var(--glass-bg);
+    border: 1px solid var(--glass-border);
+    border-radius: 999px;
+    padding: 9px 14px;
+    margin: 10px 0 14px;
+    backdrop-filter: blur(16px) saturate(160%);
+    -webkit-backdrop-filter: blur(16px) saturate(160%);
+  }
+  .panel {
+    border: 1px solid var(--glass-border);
+    border-radius: 24px;
+    background: var(--glass-bg);
+    backdrop-filter: blur(22px) saturate(170%);
+    -webkit-backdrop-filter: blur(22px) saturate(170%);
+    box-shadow: var(--glass-shadow);
+    padding: 16px;
+  }
+  .panel-quiet { border-style: solid; }
+  .field-label, .comments-head {
+    font-family: var(--sans); text-transform: none; letter-spacing: 0.01em;
+    font-size: 13px; font-weight: 700;
+  }
+  input[type="text"] {
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: 16px;
+    background: rgba(0, 0, 0, 0.26);
+    font-size: 16px;
+    padding: 12px 14px;
+  }
+  input[type="text"]:focus {
+    border-color: rgba(10, 132, 255, 0.75);
+    box-shadow: 0 0 0 4px rgba(10, 132, 255, 0.25);
+  }
+  .btn-primary, .btn-ghost {
+    border-radius: 999px;
+    font-size: 14px; font-weight: 700;
+    padding: 11px 18px;
+    transition: transform 0.12s ease, filter 0.12s ease, background 0.12s ease;
+  }
+  .btn-primary {
+    background: linear-gradient(180deg, #409cff, #0a84ff);
+    color: #fff;
+    box-shadow: 0 10px 24px rgba(10, 132, 255, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  }
+  .btn-primary:hover { filter: brightness(1.08); }
+  .btn-primary:active, .btn-ghost:active, .quick-row button:active, .stage-btn:active { transform: scale(0.97); }
+  .btn-ghost {
+    background: rgba(255, 255, 255, 0.10);
+    border-color: var(--glass-border);
+    color: var(--text);
+    backdrop-filter: blur(14px) saturate(160%);
+    -webkit-backdrop-filter: blur(14px) saturate(160%);
+  }
+  .btn-ghost:hover { background: rgba(255, 255, 255, 0.16); border-color: rgba(255, 255, 255, 0.28); }
+  .comment {
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: 18px;
+    background: linear-gradient(145deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.05));
+    padding: 9px 12px;
+  }
+  .comment.mine {
+    background: linear-gradient(145deg, rgba(10, 132, 255, 0.38), rgba(10, 132, 255, 0.22));
+    border-color: rgba(255, 255, 255, 0.22);
+  }
+  .ctext { font-size: 14px; line-height: 1.45; }
+  .ctime { font-family: var(--sans); font-variant-numeric: tabular-nums; }
+  .quick-row button {
+    background: rgba(255, 255, 255, 0.10);
+    border-color: rgba(255, 255, 255, 0.14);
+    backdrop-filter: blur(12px) saturate(160%);
+    -webkit-backdrop-filter: blur(12px) saturate(160%);
+    transition: transform 0.12s ease, background 0.12s ease;
+  }
+  .quick-row button:hover { background: rgba(255, 255, 255, 0.18); }
+  .toast {
+    background: var(--glass-strong);
+    border: 1px solid rgba(255, 255, 255, 0.20);
+    border-radius: 20px;
+    backdrop-filter: blur(22px) saturate(180%);
+    -webkit-backdrop-filter: blur(22px) saturate(180%);
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  }
+  .stage-btn {
+    background: rgba(28, 28, 36, 0.52);
+    border-color: rgba(255, 255, 255, 0.22);
+    color: #fff;
+    backdrop-filter: blur(16px) saturate(170%);
+    -webkit-backdrop-filter: blur(16px) saturate(170%);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    font-weight: 700;
+    transition: opacity 0.35s ease, transform 0.12s ease, background 0.12s ease;
+  }
+  .stage-btn.active {
+    background: linear-gradient(180deg, #409cff, #0a84ff);
+    color: #fff;
+    border-color: rgba(255, 255, 255, 0.3);
+  }
+  .pavatar { border-color: #0a84ff; box-shadow: 0 0 0 2px rgba(10, 132, 255, 0.28); }
+  .pavatar-fallback { border-color: #0a84ff; color: #7db9ff; background: rgba(255, 255, 255, 0.08); }
+  .cavatar-fallback { color: #7db9ff; background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.14); }
+  .me-name { color: #7db9ff; }
+  .diagnostics {
+    border: 1px solid var(--glass-border);
+    border-radius: 20px;
+    background: var(--glass-bg);
+    backdrop-filter: blur(18px) saturate(160%);
+    -webkit-backdrop-filter: blur(18px) saturate(160%);
+    padding: 12px 14px;
+  }
+  .diagnostics summary { font-family: var(--sans); text-transform: none; letter-spacing: 0.01em; font-weight: 700; }
+  .comment-list { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.25) transparent; }
+  .comment-list::-webkit-scrollbar { width: 6px; }
+  .comment-list::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.22); border-radius: 999px; }
+  @media (prefers-reduced-transparency: reduce) {
+    header, .panel, .btn-ghost, .toast, .diagnostics, #syncInfo {
+      background: rgba(28, 28, 36, 0.92);
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+    }
+  }
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    header, .panel, .toast, .diagnostics, #syncInfo, .btn-ghost {
+      background: rgba(28, 28, 36, 0.82);
+    }
+  }
 </style>
 </head>
 <body>
