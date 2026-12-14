@@ -11,7 +11,7 @@
      Tanpa backdrop-filter (performa HP), tanpa lapisan override.
      Hook JS yang dipertahankan: .layout.force-landscape, .active,
      body.video-fullscreen, body.stage-ui-hidden, .comment(.mine,
-     .grouped, .is-pinned), .reactions-row, .reaction-chip(.mine),
+     .is-pinned), .reactions-row, .reaction-chip(.mine),
      .badge-host, .badge-you, .system-message, .toast(.leaving),
      .pavatar(-fallback), .cavatar(-fallback), .comment-body,
      .comment-meta, .reply-quote, .comment-actions.
@@ -302,9 +302,6 @@
   .comment:hover { background: rgba(255, 255, 255, 0.045); }
   .comment.mine { background: var(--accent-soft); }
   .comment.mine:hover { background: rgba(255, 194, 77, 0.20); }
-  .comment.grouped { padding-top: 1px; padding-bottom: 1px; animation: none; }
-  .comment.grouped .comment-meta { display: none; }
-  .comment.grouped .cavatar, .comment.grouped .cavatar-fallback { visibility: hidden; }
   .comment.is-pinned { box-shadow: inset 2px 0 0 var(--accent); }
   @keyframes comment-in {
     from { opacity: 0; transform: translateY(5px); }
@@ -1553,20 +1550,8 @@ function appendComment(c) {
   const row = document.createElement('div');
   row.className = `comment${c.writerId === syncClientId ? ' mine' : ''}`;
   row.dataset.cid = c.id;
-  row.dataset.author = c.authorId || c.writerId || '';
   row.dataset.authorId = c.authorId || '';
-  row.dataset.ts = String(c.ts ?? Date.now());
   if (c.id === pinnedCid) row.classList.add('is-pinned');
-  // Kelompok beruntun dari penulis sama (<2 menit): pola Discord —
-  // header + avatar pesan lanjutan disembunyikan, teks rapat di bawahnya.
-  const authorKey = c.authorId || c.writerId || '';
-  if (authorKey && commentListEl) {
-    const prevComment = [...commentListEl.children].filter((el) => el.classList?.contains('comment')).pop();
-    if (prevComment && prevComment.dataset.author === authorKey) {
-      const gap = (c.ts ?? Date.now()) - Number(prevComment.dataset.ts || 0);
-      if (gap >= 0 && gap < 120000) row.classList.add('grouped');
-    }
-  }
 
   const avatarUrl = avatarUrlFor(c.authorId, c.avatarHash);
   let avatarEl;
