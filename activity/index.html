@@ -1556,6 +1556,7 @@ landscapeBtn?.addEventListener('click', async () => {
   document.querySelector('.layout')?.classList.toggle('force-landscape', landscapeForced);
   landscapeBtn.classList.toggle('active', landscapeForced);
   landscapeBtn.textContent = landscapeForced ? '⛶ Portrait' : '⛶ Landscape';
+  setOrientationLocked(landscapeForced || videoFullscreen);
   try {
     if (landscapeForced) {
       await document.documentElement.requestFullscreen?.();
@@ -1570,10 +1571,25 @@ landscapeBtn?.addEventListener('click', async () => {
 // (selalu berhasil di dalam iframe Discord yang sering menolak
 // Fullscreen API). Klik lagi untuk keluar.
 let videoFullscreen = false;
+// Kunci orientasi landscape di client mobile lewat SDK (desktop
+// mengabaikannya). 3=LANDSCAPE, 1=UNLOCKED (OrientationLockStateTypeObject).
+function setOrientationLocked(locked) {
+  try {
+    const cmd = sdkInstance?.commands?.setOrientationLockState;
+    if (typeof cmd !== 'function') return;
+    const result = cmd.call(sdkInstance.commands, {
+      lock_state: locked ? 3 : 1,
+      picture_in_picture_lock_state: locked ? 3 : 1,
+      grid_lock_state: 1,
+    });
+    if (result?.catch) result.catch(() => {});
+  } catch { /* orientasi opsional */ }
+}
 function toggleVideoFullscreen() {
   videoFullscreen = !videoFullscreen;
   document.body.classList.toggle('video-fullscreen', videoFullscreen);
   if (fsBtn) fsBtn.textContent = videoFullscreen ? '✕ Keluar Layar Penuh' : '⛶ Layar Penuh';
+  setOrientationLocked(videoFullscreen);
   if (!videoFullscreen) setTimeout(fitPlayer, 60);
 }
 fsBtn?.addEventListener('click', () => { toggleVideoFullscreen(); });
