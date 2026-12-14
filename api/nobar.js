@@ -2,7 +2,7 @@
 // GET  ?room=xxx  -> { state: {videoUrl, fallbackUrl, writerId, playing, position, expectedPosition, updatedAt} | null }
 // POST {room, videoUrl, fallbackUrl?, writerId?, playing, position} -> simpan state terakhir (last-writer-wins)
 // GET  ?room=xxx&comments=1&after=<seq> -> { comments: [{seq,id,name,text,writerId,ts}] } (seq > after)
-// POST {room, action:'comment', name, text, cid, writerId} -> tambah komentar room (maks 100 terakhir)
+// POST {room, action:'comment', name, text, cid, writerId, authorId?} -> tambah komentar room (maks 100 terakhir)
 // fallbackUrl (opsional): URL playlist /play LK21 yang dipakai player
 // Activity sebagai cadangan bila playlist utama (proxy_hls) gagal.
 // Client lama yang tidak mengirimnya tidak mengosongkan nilai lama.
@@ -43,6 +43,10 @@ function cleanCommentText(v) {
   if (typeof v !== 'string') return null;
   const t = v.replace(/\s+/g, ' ').trim().slice(0, 300);
   return t || null;
+}
+
+function cleanSnowflake(v) {
+  return typeof v === 'string' && /^\d{5,25}$/.test(v) ? v : null;
 }
 
 function listComments(room, after = 0) {
@@ -125,6 +129,7 @@ export default function handler(req, res) {
         name: cleanCommentName(body.name),
         text,
         writerId: cleanWriterId(body.writerId),
+        authorId: cleanSnowflake(body.authorId),
         ts: Date.now(),
       };
       const list = commentsByRoom.get(room) ?? [];

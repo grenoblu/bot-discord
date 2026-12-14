@@ -287,6 +287,34 @@
     }
     .comment-list { flex: 1 1 auto; min-height: 120px; max-height: none; }
   }
+  /* Tombol landscape manual: kelas yang sama dengan media landscape. */
+  .layout.force-landscape { flex-direction: row; align-items: flex-start; }
+  .layout.force-landscape .comments-col {
+    flex: 0 0 300px;
+    position: sticky; top: 12px;
+    max-height: calc(100dvh - 24px);
+  }
+  .layout.force-landscape .comment-list { flex: 1 1 auto; min-height: 120px; max-height: none; }
+  .stage-btn {
+    position: absolute; top: 10px; right: 10px; z-index: 12;
+    padding: 8px 12px; border-radius: 999px;
+    border: 1px solid rgba(243, 182, 75, 0.45);
+    background: rgba(20, 22, 27, 0.82); color: var(--accent);
+    font-size: 12px; font-weight: 650; cursor: pointer;
+    backdrop-filter: blur(6px); touch-action: manipulation;
+  }
+  .stage-btn.active { background: var(--accent); color: var(--accent-ink); }
+  .me-row {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    font-size: 12px; color: var(--muted);
+  }
+  .me-name { color: var(--accent); font-weight: 700; }
+  #meSelect {
+    flex: 1; min-width: 150px;
+    padding: 7px 10px; border-radius: 8px;
+    border: 1px solid var(--line); background: var(--bg); color: var(--text);
+    font-size: 13px; font-family: var(--sans); outline: none;
+  }
 
   /* ---------- diagnostics ---------- */
   .diagnostics { margin-top: 14px; border-top: 1px solid var(--line-soft); padding-top: 10px; }
@@ -329,6 +357,7 @@
       <section class="stage">
         <video id="player" controls muted playsinline preload="auto"></video>
         <button id="enableBtn" hidden>Klik untuk mulai nonton</button>
+        <button id="landscapeBtn" class="stage-btn" type="button">⛶ Landscape</button>
         <div id="stoppedOverlay" class="stopped-overlay" hidden>
           <div class="stopped-card">
             <strong>Sesi dihentikan host</strong>
@@ -349,6 +378,13 @@
 
     <aside class="comments-col panel">
       <div class="comments-head"><span>💬 Komentar</span><span id="commentCount" class="comment-count"></span></div>
+      <div class="me-row" id="meRow">
+        <span>Komentar sebagai:</span>
+        <span id="meName" class="me-name" hidden></span>
+        <select id="meSelect" aria-label="Pilih nama kamu dari peserta">
+          <option value="" selected>Pilih nama kamu…</option>
+        </select>
+      </div>
       <div id="commentList" class="comment-list">
         <div class="comment-empty">Belum ada komentar. Jadi yang pertama!</div>
       </div>
@@ -421,7 +457,11 @@ const commentInputEl = document.getElementById('commentInput');
 const commentSendBtn = document.getElementById('commentSend');
 const commentCountEl = document.getElementById('commentCount');
 const toastWrapEl = document.getElementById('toastWrap');
+const landscapeBtn = document.getElementById('landscapeBtn');
+const meSelectEl = document.getElementById('meSelect');
+const meNameEl = document.getElementById('meName');
 let myName = 'Anon';
+let myUserId = null;
 let bestRoom = null;
 const commentSeqByRoom = new Map();
 const seenCommentIds = new Set();
@@ -1046,7 +1086,7 @@ async function sendComment(rawText) {
     fetch(`${apiBase()}/nobar`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'comment', room: r, name: myName, text, cid, writerId: syncClientId }),
+      body: JSON.stringify({ action: 'comment', room: r, name: myName, text, cid, writerId: syncClientId, authorId: myUserId }),
     }).catch(() => {}),
   ));
 }
@@ -1221,7 +1261,96 @@ document.getElementById('quickRow')?.addEventListener('click', (e) => {
 function renderParticipants(list) {
   if (!Array.isArray(list) || !list.length) { participantsEl.textContent = ''; return; }
   participantsEl.textContent = list.map((p) => p.global_name || p.username).join(', ');
+  // Isi pemilih "Komentar sebagai" dari roster peserta ASLI (id Discord
+  // mereka dari SDK), kecuali identitas sudah terverifikasi OAuth/SDK.
+  if (meSelectEl && !myUserId) {
+    const savedId = (() => { try { return localStorage.getItem('nobarMeId'); } catch { return null; } })();
+    meSelectEl.replaceChildren();
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = 'Pilih nama kamu…';
+    meSelectEl.appendChild(placeholder);
+    for (const p of list) {
+      if (!p?.id) continue;
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      opt.textContent = p.global_name || p.username || p.id;
+      meSelectEl.appendChild(opt);
+    }
+    if (savedId && list.some((p) => p.id === savedId)) {
+      meSelectEl.value = savedId;
+      applyMyIdentity(list.find((p) => p.id === savedId));
+    }
+  }
 }
+
+function applyMyIdentity(person) {
+  if (!person) return;
+  myName = (person.global_name || person.username || 'Anon').slice(0, 40);
+  myUserId = person.id ? String(person.id) : myUserId;
+  if (meNameEl) { meNameEl.hidden = false; meNameEl.textContent = myName; }
+  if (meSelectEl) meSelectEl.hidden = true;
+  try { if (myUserId) localStorage.setItem('nobarMeId', myUserId); } catch {}
+}
+
+meSelectEl?.addEventListener('change', () => {
+  const id = meSelectEl.value;
+  const opt = meSelectEl.selectedOptions?.[0];
+  if (id && opt) applyMyIdentity({ id, username: opt.textContent, global_name: opt.textContent });
+});
+
+// Upaya login Discord asli (OAuth identify) lewat token exchange server
+// (/api/token). Berhasil hanya bila DISCORD_CLIENT_SECRET diset di
+// Vercel; gagal diabaikan diam-diam (fallback roster peserta di atas).
+async function tryAuthenticate(sdk) {
+  try {
+    if (typeof sdk.commands?.authorize !== 'function' || typeof sdk.commands?.authenticate !== 'function') return null;
+    const attempt = (async () => {
+      const { code } = await sdk.commands.authorize({
+        client_id: clientId,
+        response_type: 'code',
+        state: syncClientId,
+        prompt: 'none',
+        scope: ['identify'],
+      });
+      if (!code) return null;
+      const res = await fetch(`${apiBase()}/token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code }),
+      });
+      if (!res.ok) return null;
+      const { access_token: accessToken } = await res.json();
+      if (!accessToken) return null;
+      const auth = await sdk.commands.authenticate({ access_token: accessToken });
+      return auth?.user ?? sdk.user ?? null;
+    })();
+    return await Promise.race([
+      attempt,
+      new Promise((resolve) => setTimeout(() => resolve(null), 8000)),
+    ]);
+  } catch {
+    return null;
+  }
+}
+
+// Tombol landscape manual: paksa layout landscape (sidebar komentar) dan
+// coba fullscreen; gagal fullscreen (iframe dibatasi) tidak apa-apa.
+let landscapeForced = false;
+landscapeBtn?.addEventListener('click', async () => {
+  landscapeForced = !landscapeForced;
+  document.querySelector('.layout')?.classList.toggle('force-landscape', landscapeForced);
+  landscapeBtn.classList.toggle('active', landscapeForced);
+  landscapeBtn.textContent = landscapeForced ? '⛶ Portrait' : '⛶ Landscape';
+  try {
+    if (landscapeForced) {
+      await document.documentElement.requestFullscreen?.();
+    } else if (document.fullscreenElement) {
+      await document.exitFullscreen();
+    }
+  } catch { /* fullscreen opsional; kelas layout tetap berfungsi */ }
+  setTimeout(fitPlayer, 350);
+});
 
 async function initDiscord() {
   if (!DiscordSDK) throw new Error('SDK tidak termuat (CDN diblokir?)');
@@ -1242,8 +1371,8 @@ async function initDiscord() {
   // (Token exchange OAuth butuh client secret — sengaja dihindari supaya
   //  activity bisa jalan tanpa secret sama sekali. Roster peserta tetap
   //  tersedia dari SDK tanpa login.)
-  const me = sdk.user;
-  if (me) myName = (me.global_name || me.username || 'Anon').slice(0, 40);
+  const me = (await tryAuthenticate(sdk)) ?? sdk.user;
+  if (me) applyMyIdentity(me);
   setStatus(me ? `Masuk sebagai ${me.global_name || me.username}` : 'Terhubung');
 
   try {
