@@ -879,10 +879,23 @@ function onViewportResize() {
 window.addEventListener('resize', onViewportResize);
 window.visualViewport?.addEventListener('resize', onViewportResize);
 window.addEventListener('orientationchange', () => setTimeout(fitPlayer, 300));
-// Saat input fokus (keyboard terbuka), pastikan kolomnya terlihat.
+// Saat input fokus (keyboard terbuka), pastikan kolomnya terlihat —
+// HANYA bila benar-benar tertutup viewport visual, dan seketika.
+// scrollIntoView tanpa syarat membuat halaman ikut ter-scroll dan
+// bilah teks bawaan keyboard meloncat ke atas layar.
+function ensureInputVisible(el) {
+  try {
+    const rect = el.getBoundingClientRect();
+    const vv = window.visualViewport;
+    const visibleBottom = vv ? vv.height + vv.offsetTop : window.innerHeight;
+    if (rect.bottom > visibleBottom - 4) {
+      window.scrollBy(0, rect.bottom - visibleBottom + 12);
+    }
+  } catch { /* abaikan */ }
+}
 for (const el of [commentInputEl, urlEl]) {
   el?.addEventListener('focus', () => {
-    setTimeout(() => el.scrollIntoView({ block: 'nearest' }), 350);
+    setTimeout(() => ensureInputVisible(el), 350);
   });
 }
 
