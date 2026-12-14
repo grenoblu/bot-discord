@@ -268,6 +268,19 @@
   }
   .quick-row button:hover { border-color: var(--accent); }
   .comment-input-row { margin-top: 2px; }
+  /* Saat keyboard terbuka, bar input yang sedang fokus menempel fixed
+     tepat di atas papan ketik (mengikuti --kb dari visualViewport),
+     jadi tidak ada celah kosong di antaranya. */
+  body.kb-open .comment-input-row:focus-within,
+  body.kb-open .panel-quiet:focus-within {
+    position: fixed; left: 8px; right: 8px;
+    bottom: calc(var(--kb, 0px) + 8px);
+    z-index: 40; margin: 0;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px; padding: 8px;
+    box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.45);
+  }
 
   /* ---------- toast komentar baru ---------- */
   #toastWrap {
@@ -907,6 +920,7 @@ function updateKeyboardInset() {
   if (!vv) return;
   const kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
   document.documentElement.style.setProperty('--kb', `${kb}px`);
+  document.body.classList.toggle('kb-open', kb > 10);
   if (kb > 0) {
     const active = document.activeElement;
     if (active === commentInputEl || active === urlEl) ensureInputVisible(active);
