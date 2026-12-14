@@ -1,4 +1,4 @@
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, StringSelectMenuBuilder, StringSelectMenuOptionBuilder } from 'discord.js';
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from 'discord.js';
 import os from 'node:os';
 
 const MENU1_IMAGE = 'https://i.pinimg.com/736x/ef/08/49/ef08491c6b1baccac481ff470cc987a8.jpg';
@@ -140,21 +140,29 @@ export function buildListEmbed() {
 
 export async function buildListRows(client) {
   const dev = await getDeveloper(client);
-  // Satu select menu (dropdown) berisi pilihan kategori — bukan tombol
-  // kecil per kategori. Tombol List Menu di menu utama membuka ini.
-  const selectRow = new ActionRowBuilder().addComponents(
-    new StringSelectMenuBuilder()
-      .setCustomId('menu:catselect')
-      .setPlaceholder('Pilih kategori menu')
-      .addOptions(
-        GROUPS.map((group, index) =>
-          new StringSelectMenuOptionBuilder()
-            .setLabel(`Menu ${group.title}`)
-            .setValue(String(index)),
-        ),
-      ),
-  );
-  return [backRow(), selectRow, ownerButtonRow(dev.id)];
+  // Tanpa dropdown/tombol kecil per kategori: klik Pilih Kategori Menu
+  // langsung menampilkan isi semua kategori (buildAllCategoriesEmbed).
+  return [backRow(), ownerButtonRow(dev.id)];
+}
+
+// Semua kategori beserta isi command-nya dalam satu embed — tujuan
+// langsung tombol Pilih Kategori Menu.
+export function buildAllCategoriesEmbed(client) {
+  const lines = ['*⌜ List Menu ⌟*', ''];
+  for (const group of GROUPS) {
+    lines.push(`*⌜ Menu ${group.title} ⌟*`, '');
+    for (const name of group.names) {
+      const cmd = client.commands?.get(name);
+      if (cmd) lines.push(`› /${cmd.data.name} — ${cmd.data.description}`);
+    }
+    lines.push('');
+  }
+  lines.push(`Cx Corps — ${footerYear()}`);
+  return new EmbedBuilder()
+    .setColor(0x5865f2)
+    .setDescription(lines.join('\n'))
+    .setImage(MENU1_IMAGE)
+    .setThumbnail(LIST_MENU_IMAGE);
 }
 
 export function buildCategoryEmbed(client, index) {
@@ -191,8 +199,9 @@ export async function handleMenuButton(interaction) {
     return;
   }
   if (interaction.customId === 'menu:list' || interaction.customId === 'menu:all') {
+    // Langsung tampilkan isi semua kategori — tanpa dropdown pilihan.
     await interaction.update({
-      embeds: [buildListEmbed()],
+      embeds: [buildAllCategoriesEmbed(client)],
       components: await buildListRows(client),
     });
   } else if (interaction.customId === 'menu:back') {
