@@ -229,6 +229,29 @@
     text-transform: uppercase; color: var(--muted);
   }
   .comment-count { color: var(--accent); }
+  /* Strip peserta: foto profil saja, ring emas = sedang menonton,
+     bisa digeser kiri-kanan bila banyak. */
+  .avatar-strip {
+    display: flex; gap: 8px; align-items: center;
+    overflow-x: auto; overflow-y: hidden;
+    padding: 2px 2px 6px;
+    scrollbar-width: none;
+  }
+  .avatar-strip::-webkit-scrollbar { display: none; }
+  .pavatar {
+    width: 40px; height: 40px; border-radius: 50%;
+    flex: none; object-fit: cover; background: var(--panel-2);
+    border: 2px solid var(--accent);
+    box-shadow: 0 0 0 2px rgba(243, 182, 75, 0.22);
+  }
+  .pavatar-fallback {
+    width: 40px; height: 40px; border-radius: 50%;
+    flex: none; display: grid; place-items: center;
+    background: var(--panel-2);
+    border: 2px solid var(--accent);
+    color: var(--accent); font-size: 15px; font-weight: 700;
+    text-transform: uppercase; user-select: none;
+  }
   .comment-list {
     display: flex; flex-direction: column; gap: 8px;
     overflow-y: auto; max-height: 220px; padding-right: 2px;
@@ -415,6 +438,7 @@
     </div>
 
     <aside class="comments-col panel">
+      <div id="avatarStrip" class="avatar-strip" hidden></div>
       <div class="comments-head"><span>💬 Komentar</span><span id="commentCount" class="comment-count"></span></div>
       <div class="me-row" id="meRow">
         <span>Komentar sebagai:</span>
@@ -494,6 +518,7 @@ const commentInputEl = document.getElementById('commentInput');
 const commentSendBtn = document.getElementById('commentSend');
 const commentCountEl = document.getElementById('commentCount');
 const toastWrapEl = document.getElementById('toastWrap');
+const avatarStripEl = document.getElementById('avatarStrip');
 const landscapeBtn = document.getElementById('landscapeBtn');
 const fsBtn = document.getElementById('fsBtn');
 const meNameInputEl = document.getElementById('meNameInput');
@@ -1446,10 +1471,49 @@ document.getElementById('quickRow')?.addEventListener('click', (e) => {
   if (btn) sendComment(btn.dataset.emoji);
 });
 
+// Strip foto peserta di atas komentar: semua yang ada di roster
+// sedang menonton (ring emas). Kosong -> strip disembunyikan.
+function renderAvatarStrip(list) {
+  if (!avatarStripEl) return;
+  const people = Array.isArray(list) ? list.filter((p) => p?.id) : [];
+  avatarStripEl.replaceChildren();
+  avatarStripEl.hidden = people.length === 0;
+  for (const p of people) {
+    const label = p.global_name || p.username || p.id;
+    const url = avatarUrlFor(String(p.id), p.avatar);
+    let el;
+    if (url) {
+      el = document.createElement('img');
+      el.className = 'pavatar';
+      el.alt = '';
+      el.loading = 'lazy';
+      el.src = url;
+      el.addEventListener('error', () => {
+        const fallback = document.createElement('div');
+        fallback.className = 'pavatar-fallback';
+        fallback.textContent = label.trim().charAt(0) || '?';
+        fallback.title = label;
+        el.replaceWith(fallback);
+      }, { once: true });
+    } else {
+      el = document.createElement('div');
+      el.className = 'pavatar-fallback';
+      el.textContent = label.trim().charAt(0) || '?';
+    }
+    el.title = label;
+    avatarStripEl.appendChild(el);
+  }
+}
+
 function renderParticipants(list) {
-  if (!Array.isArray(list) || !list.length) { participantsEl.textContent = ''; return; }
+  if (!Array.isArray(list) || !list.length) {
+    participantsEl.textContent = '';
+    renderAvatarStrip([]);
+    return;
+  }
   lastParticipants = list;
   participantsEl.textContent = list.map((p) => p.global_name || p.username).join(', ');
+  renderAvatarStrip(list);
   if (myUserId) return;
   // Resolusi otomatis tanpa memilih apa pun:
   // 1) id tersimpan dari sesi sebelumnya ada di roster,
@@ -1481,6 +1545,11 @@ function applyMyIdentity(person) {
     if (myUserId) localStorage.setItem('nobarMeId', myUserId);
     localStorage.setItem('nobarMeName', myName);
   } catch {}
+  // Roster masih kosong tapi identitas diri sudah diketahui: tampilkan
+  // minimal foto sendiri di strip peserta.
+  if (!lastParticipants.length && myUserId) {
+    renderAvatarStrip([{ id: myUserId, username: myName, global_name: myName, avatar: myAvatarHash }]);
+  }
 }
 
 // Roster peserta bisa kosong sesaat di awal — ambil ulang berkala
