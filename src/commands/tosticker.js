@@ -95,7 +95,8 @@ export default {
     }
 
     await interaction.deferReply();
-    const fail = (text) => interaction.editReply({ content: text });
+    const fail = (payload) =>
+      interaction.editReply(typeof payload === 'string' ? { content: payload } : payload);
 
     let png;
     try {
