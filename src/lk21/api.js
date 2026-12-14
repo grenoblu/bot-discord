@@ -10,7 +10,11 @@
 //   muncul di keduanya dengan host berbeda -> dedupe per slug.
 // - /search: `q` wajib (400 bila kosong), `type` tidak valid dibaca
 //   sebagai "all", `limit` membatasi jumlah results, `total` = total
-//   kecocokan. Lambat: terukur 12–28 detik -> caller wajib deferReply.
+//   kecocokan. Lambat: terukur 8–40+ detik -> caller wajib deferReply.
+//   Timeout klien 120 detik + retry sekali untuk timeout/network/5xx,
+//   dan bila query asli kosong/gagal dicoba sekali varian slug-nya
+//   ("spider man" -> "spider-man") karena jalur slug-probe API hanya
+//   cocok slug persis.
 // - /detail?url=...: host hasil terbaik TIDAK konsisten (probe ulang):
 //   movie di URL lk21.de asli memberi `servers` lengkap, sedangkan host
 //   dramamu.lk21.de untuk movie yang sama menjawab halaman d21.team
@@ -40,7 +44,7 @@
 
 const DEFAULT_BASE = 'https://restapi-base.vercel.app/api/lk21';
 const LATEST_TIMEOUT_MS = 20000;
-const SEARCH_TIMEOUT_MS = 60000;
+export const SEARCH_TIMEOUT_MS = 120000;
 const DETAIL_TIMEOUT_MS = 25000;
 export const STREAM_TIMEOUT_MS = 20000;
 
@@ -347,6 +351,62 @@ export async function getLatest({ type = 'movie', page = 1 } = {}) {
   });
 }
 
+// Satu kali percobaan /search. Dipakai fetchSearchWithRetry di bawah.
+async function fetchSearchOnce(query, { normType, normPage, normLimit }) {
+  return fetchApi(
+    `/search?q=${encodeURIComponent(query)}&page=${normPage}&type=${normType}&limit=${normLimit}`,
+    SEARCH_TIMEOUT_MS,
+  );
+}
+
+// /search itu lambat dan sesekali 5xx/timeout (terukur 8–40+ detik):
+// coba sampai 2 kali untuk kegagalan timeout/network/5xx saja —
+// kesalahan 4xx diteruskan apa adanya tanpa retry.
+async function fetchSearchWithRetry(query, opts) {
+  let lastError = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let out;
+    try {
+      out = await fetchSearchOnce(query, opts);
+    } catch (error) {
+      lastError = error;
+      if (attempt === 0 && (error.code === 'TIMEOUT' || error.code === 'NETWORK')) continue;
+      throw error;
+    }
+    if (out.status >= 500 && attempt === 0) continue;
+    return out;
+  }
+  throw lastError ?? new Lk21Error('API LK21 tidak menjawab.', { code: 'API' });
+}
+
+function parseSearchResult(status, data, query, { normType, normPage, normLimit }) {
+  if (status !== 200 || data?.status !== true || !data?.result) {
+    throw new Lk21Error(apiMessageOf(status, data), { code: 'API', status, apiMessage: str(data?.message) });
+  }
+  const result = data.result;
+  const items = (result.results ?? []).map((raw) => normalizeItem(raw, normType)).filter(Boolean);
+  return {
+    query,
+    type: normalizeTypeSearch(result.type || normType),
+    page: intOrNull(result.page) ?? normPage,
+    total: intOrNull(result.total) ?? items.length,
+    limit: normLimit,
+    items,
+  };
+}
+
+// Bentuk slug untuk percobaan kedua: "Spider Man!" -> "spider-man".
+// API search mengenal jalur slug-probe yang hanya cocok slug persis,
+// jadi query alami yang kosong di percobaan pertama layak dicoba
+// sekali dalam bentuk slug sebelum dinyatakan tidak ada hasil.
+export function slugifyQuery(q) {
+  return String(q ?? '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
 export async function searchLk21({ q, page = 1, type = 'all', limit = 8 } = {}) {
   const query = str(q);
   if (!query) {
@@ -355,24 +415,27 @@ export async function searchLk21({ q, page = 1, type = 'all', limit = 8 } = {}) 
   const normType = normalizeTypeSearch(type);
   const normPage = clampPage(page);
   const normLimit = clampLimit(limit);
+  const opts = { normType, normPage, normLimit };
   return cached(`search:${normType}:${normPage}:${normLimit}:${query.toLowerCase()}`, async () => {
-    const { status, data } = await fetchApi(
-      `/search?q=${encodeURIComponent(query)}&page=${normPage}&type=${normType}&limit=${normLimit}`,
-      SEARCH_TIMEOUT_MS,
-    );
-    if (status !== 200 || data?.status !== true || !data?.result) {
-      throw new Lk21Error(apiMessageOf(status, data), { code: 'API', status, apiMessage: str(data?.message) });
-    }
-    const result = data.result;
-    const items = (result.results ?? []).map((raw) => normalizeItem(raw, normType)).filter(Boolean);
-    return {
-      query,
-      type: normalizeTypeSearch(result.type || normType),
-      page: intOrNull(result.page) ?? normPage,
-      total: intOrNull(result.total) ?? items.length,
-      limit: normLimit,
-      items,
+    const slug = slugifyQuery(query);
+    const slugDiffers = Boolean(slug) && slug !== query.toLowerCase();
+    const attempt = async (q) => {
+      const out = await fetchSearchWithRetry(q, opts);
+      return parseSearchResult(out.status, out.data, query, opts);
     };
+    // Query asli dan varian slug dicoba PARALEL (bukan sekuensial):
+    // hasil kosong/gagal dari keduanya sama-sama lambat, jadi waktu
+    // tunggu pengguna = maksimumnya, bukan jumlahnya.
+    const attempts = [attempt(query)];
+    if (slugDiffers) attempts.push(attempt(slug));
+    const settled = await Promise.allSettled(attempts);
+    // Prioritas: hasil asli non-empty, lalu slug non-empty, lalu hasil
+    // asli kosong apa adanya. Semua gagal -> lempar error percobaan asli.
+    const fulfilled = settled.filter((s) => s.status === 'fulfilled').map((s) => s.value);
+    const firstNonEmpty = fulfilled.find((p) => p.items.length);
+    if (firstNonEmpty) return firstNonEmpty;
+    if (fulfilled.length) return fulfilled[0];
+    throw settled[0].reason;
   });
 }
 

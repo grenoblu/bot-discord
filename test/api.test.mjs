@@ -12,6 +12,7 @@ import {
   normalizeItem,
   normalizeStreamResult,
   searchLk21,
+  slugifyQuery,
 } from '../src/lk21/api.js';
 
 const calls = [];
@@ -133,6 +134,68 @@ test('searchLk21: kata kunci kosong ditolak tanpa request', async () => {
     (error) => error instanceof Lk21Error && error.code === 'VALIDATION',
   );
   assert.equal(calls.length, 0);
+});
+
+test('searchLk21: query kosong hasil -> coba varian slug sekali', async () => {
+  mockFetch((url) => {
+    const q = new URL(url).searchParams.get('q');
+    if (q === 'spider-man') {
+      return json({
+        status: true,
+        result: { type: 'all', page: 1, total: 1, results: [{ title: 'Spider-Man', url: 'https://lk21.de/spider-man-2002' }] },
+      });
+    }
+    return json({ status: true, result: { type: 'all', page: 1, total: 0, results: [] } });
+  });
+  const out = await searchLk21({ q: 'Spider Man!', type: 'all', page: 1, limit: 8 });
+  assert.equal(out.items.length, 1);
+  assert.equal(out.items[0].title, 'Spider-Man');
+  assert.equal(calls.length, 2);
+  assert.ok(calls[1].url.includes('q=spider-man'));
+});
+
+test('searchLk21: 502 sesekali di-retry sekali lalu berhasil', async () => {
+  let n = 0;
+  mockFetch(() => {
+    n += 1;
+    if (n === 1) return json({ status: false, message: 'verify HTTP 200' }, 502);
+    return json({ status: true, result: { type: 'all', page: 1, total: 1, results: [{ title: 'Loki', url: 'https://lk21.de/loki-2021' }] } });
+  });
+  const out = await searchLk21({ q: 'loki', type: 'all', page: 1, limit: 8 });
+  assert.equal(out.items.length, 1);
+  assert.equal(calls.length, 2);
+});
+
+test('searchLk21: timeout sesekali di-retry sekali lalu berhasil', async () => {
+  let n = 0;
+  mockFetch(() => {
+    n += 1;
+    if (n === 1) {
+      const e = new Error('timeout');
+      e.name = 'TimeoutError';
+      throw e;
+    }
+    return json({ status: true, result: { type: 'all', page: 1, total: 1, results: [{ title: 'Loki', url: 'https://lk21.de/loki-2021' }] } });
+  });
+  const out = await searchLk21({ q: 'loki', type: 'all', page: 1, limit: 8 });
+  assert.equal(out.items.length, 1);
+  assert.equal(calls.length, 2);
+});
+
+test('searchLk21: HTTP 400 tidak di-retry', async () => {
+  mockFetch(() => json({ status: false, message: 'Parameter wajib' }, 400));
+  await assert.rejects(
+    () => searchLk21({ q: 'abc', type: 'all', page: 1, limit: 8 }),
+    (error) => error.code === 'API' && error.status === 400,
+  );
+  assert.equal(calls.length, 1);
+});
+
+test('slugifyQuery: bentuk slug dari query alami', () => {
+  assert.equal(slugifyQuery('Spider Man!'), 'spider-man');
+  assert.equal(slugifyQuery('  The   Loki  '), 'the-loki');
+  assert.equal(slugifyQuery('fast & furious'), 'fast-furious');
+  assert.equal(slugifyQuery('loki'), 'loki');
 });
 
 test('timeout API dipetakan ke kode TIMEOUT', async () => {
