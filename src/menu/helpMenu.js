@@ -46,23 +46,23 @@ function footerYear() {
 export async function buildMainMenu(client, username) {
   const pluginCount = client.commands?.size ?? 0;
   const description = [
-    '*Cx Corps*',
+    'Cx Corps',
     `Halo ${username}`,
     'Aku Adalah Cx Corps',
     '',
-    '*⌜ System Info ⌟*',
+    '⌜ System Info ⌟',
     '',
-    `*▧ Uptime :* ${formatUptime(process.uptime())}`,
-    `*▧ OS :* ${process.platform}`,
-    `*▧ Memory Usage :* ${memoryUsagePercent()}%`,
-    `*▧ NodeJS Version :* ${process.version}`,
-    `*▧ Plugin :* ${pluginCount}`,
+    `▧ Uptime : ${formatUptime(process.uptime())}`,
+    `▧ OS : ${process.platform}`,
+    `▧ Memory Usage : ${memoryUsagePercent()}%`,
+    `▧ NodeJS Version : ${process.version}`,
+    `▧ Plugin : ${pluginCount}`,
     '',
-    '*⌜ List Menu ⌟*',
+    '⌜ List Menu ⌟',
     '',
     ...GROUPS.map((g) => `• Menu ${g.title}`),
     '',
-    `*Example :* /menu ${GROUPS[0].title.toLowerCase()}`,
+    `Example : /menu ${GROUPS[0].title.toLowerCase()}`,
     `Cx Corps — ${footerYear()}`,
   ].join('\n');
 
