@@ -1189,26 +1189,35 @@ async function sendComment(rawText) {
 }
 
 async function pollComments() {
-  const targetRoom = bestRoom || rooms[0] || room;
-  if (!targetRoom) return;
-  const after = commentSeqByRoom.get(targetRoom) ?? 0;
-  try {
-    const res = await fetch(`${apiBase()}/nobar?room=${encodeURIComponent(targetRoom)}&comments=1&after=${after}`, { cache: 'no-store' });
-    if (!res.ok) return;
-    const data = await res.json();
-    const list = Array.isArray(data.comments) ? data.comments : [];
-    if (!list.length) return;
-    const wasNear = isNearBottom();
-    for (const c of list) {
-      commentSeqByRoom.set(targetRoom, Math.max(commentSeqByRoom.get(targetRoom) ?? 0, Number(c.seq) || 0));
-      if (seenCommentIds.has(c.id)) continue;
-      seenCommentIds.add(c.id);
-      appendComment(c);
-      if (commentsReady && c.writerId !== syncClientId) showToast(c);
-    }
-    commentsReady = true;
-    if (wasNear) scrollCommentsBottom();
-  } catch { /* abaikan gagal poll komentar */ }
+  // Baca dari SEMUA kandidat room lalu gabung (dedupe per cid): state
+  // komentar Vercel per instance bisa berbeda-beda isinya, jadi makin
+  // banyak room yang dicek makin cepat komentar orang lain terlihat.
+  const targets = rooms.length ? rooms : (room ? [room] : []);
+  if (!targets.length) return;
+  const fresh = [];
+  for (const targetRoom of targets) {
+    const after = commentSeqByRoom.get(targetRoom) ?? 0;
+    try {
+      const res = await fetch(`${apiBase()}/nobar?room=${encodeURIComponent(targetRoom)}&comments=1&after=${after}`, { cache: 'no-store' });
+      if (!res.ok) continue;
+      const data = await res.json();
+      for (const c of Array.isArray(data.comments) ? data.comments : []) {
+        commentSeqByRoom.set(targetRoom, Math.max(commentSeqByRoom.get(targetRoom) ?? 0, Number(c.seq) || 0));
+        if (seenCommentIds.has(c.id)) continue;
+        seenCommentIds.add(c.id);
+        fresh.push(c);
+      }
+    } catch { /* abaikan gagal poll room ini */ }
+  }
+  if (!fresh.length) return;
+  fresh.sort((a, b) => (a.ts || 0) - (b.ts || 0));
+  const wasNear = isNearBottom();
+  for (const c of fresh) {
+    appendComment(c);
+    if (commentsReady && c.writerId !== syncClientId) showToast(c);
+  }
+  commentsReady = true;
+  if (wasNear) scrollCommentsBottom();
 }
 
 function startSync() {
