@@ -49,6 +49,11 @@ function cleanSnowflake(v) {
   return typeof v === 'string' && /^\d{5,25}$/.test(v) ? v : null;
 }
 
+// Hash avatar Discord: 32 hex (statis) atau a_<32hex> (animasi).
+function cleanAvatarHash(v) {
+  return typeof v === 'string' && /^(a_)?[a-f0-9]{32}$/i.test(v) ? v : null;
+}
+
 function listComments(room, after = 0) {
   const list = commentsByRoom.get(room) ?? [];
   return list.filter((c) => c.seq > after);
@@ -130,6 +135,7 @@ export default function handler(req, res) {
         text,
         writerId: cleanWriterId(body.writerId),
         authorId: cleanSnowflake(body.authorId),
+        avatarHash: cleanAvatarHash(body.avatar),
         ts: Date.now(),
       };
       const list = commentsByRoom.get(room) ?? [];

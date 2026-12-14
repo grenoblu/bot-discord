@@ -235,12 +235,25 @@
     scroll-behavior: smooth;
   }
   .comment {
+    display: flex; gap: 10px; align-items: flex-start;
     background: var(--panel-2);
     border: 1px solid var(--line-soft);
     border-radius: 10px;
     padding: 8px 10px;
   }
   .comment.mine { background: var(--accent-soft); border-color: rgba(243, 182, 75, 0.35); }
+  .cavatar {
+    width: 32px; height: 32px; border-radius: 50%;
+    flex: none; object-fit: cover; background: var(--panel);
+  }
+  .cavatar-fallback {
+    width: 32px; height: 32px; border-radius: 50%;
+    flex: none; display: grid; place-items: center;
+    background: var(--panel); border: 1px solid var(--line);
+    color: var(--accent); font-size: 13px; font-weight: 700;
+    text-transform: uppercase; user-select: none;
+  }
+  .comment-body { flex: 1; min-width: 0; }
   .comment-meta { display: flex; align-items: baseline; gap: 8px; margin-bottom: 2px; }
   .cname { font-size: 12px; font-weight: 700; }
   .ctime { font-size: 10px; color: var(--faint); font-family: var(--mono); }
@@ -462,6 +475,8 @@ const meSelectEl = document.getElementById('meSelect');
 const meNameEl = document.getElementById('meName');
 let myName = 'Anon';
 let myUserId = null;
+let myAvatarHash = null;
+let lastParticipants = [];
 let bestRoom = null;
 const commentSeqByRoom = new Map();
 const seenCommentIds = new Set();
@@ -1010,6 +1025,24 @@ function fmtClock(ts) {
   }
 }
 
+// URL avatar Discord dari authorId + hash avatar; tanpa hash pakai
+// avatar default Discord berdasarkan id.
+function avatarUrlFor(authorId, avatarHash) {
+  if (authorId && avatarHash) {
+    const ext = String(avatarHash).startsWith('a_') ? 'gif' : 'png';
+    return `https://cdn.discordapp.com/avatars/${authorId}/${avatarHash}.${ext}?size=64`;
+  }
+  if (authorId) {
+    try {
+      const index = Number((BigInt(authorId) >> 22n) % 6n);
+      return `https://cdn.discordapp.com/embed/avatars/${index}.png`;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 function isNearBottom() {
   if (!commentListEl) return true;
   return commentListEl.scrollTop + commentListEl.clientHeight >= commentListEl.scrollHeight - 48;
@@ -1024,6 +1057,29 @@ function appendComment(c) {
   commentListEl.querySelector('.comment-empty')?.remove();
   const row = document.createElement('div');
   row.className = `comment${c.writerId === syncClientId ? ' mine' : ''}`;
+
+  const avatarUrl = avatarUrlFor(c.authorId, c.avatarHash);
+  let avatarEl;
+  if (avatarUrl) {
+    avatarEl = document.createElement('img');
+    avatarEl.className = 'cavatar';
+    avatarEl.alt = '';
+    avatarEl.loading = 'lazy';
+    avatarEl.src = avatarUrl;
+    avatarEl.addEventListener('error', () => {
+      const fallback = document.createElement('div');
+      fallback.className = 'cavatar-fallback';
+      fallback.textContent = (c.name || '?').trim().charAt(0) || '?';
+      avatarEl.replaceWith(fallback);
+    }, { once: true });
+  } else {
+    avatarEl = document.createElement('div');
+    avatarEl.className = 'cavatar-fallback';
+    avatarEl.textContent = (c.name || '?').trim().charAt(0) || '?';
+  }
+
+  const bodyCol = document.createElement('div');
+  bodyCol.className = 'comment-body';
   const meta = document.createElement('div');
   meta.className = 'comment-meta';
   const nameEl = document.createElement('span');
@@ -1033,11 +1089,13 @@ function appendComment(c) {
   const timeEl = document.createElement('span');
   timeEl.className = 'ctime';
   timeEl.textContent = fmtClock(c.ts);
+  timeEl.title = new Date(c.ts).toLocaleString('id-ID');
   meta.append(nameEl, timeEl);
   const body = document.createElement('div');
   body.className = 'ctext';
   body.textContent = c.text;
-  row.append(meta, body);
+  bodyCol.append(meta, body);
+  row.append(avatarEl, bodyCol);
   commentListEl.appendChild(row);
   commentTotal += 1;
   if (commentCountEl) commentCountEl.textContent = commentTotal ? `· ${commentTotal}` : '';
@@ -1080,13 +1138,13 @@ async function sendComment(rawText) {
     : `c${Date.now()}${Math.random().toString(36).slice(2, 10)}`;
   seenCommentIds.add(cid);
   const wasNear = isNearBottom();
-  appendComment({ id: cid, name: myName, text, writerId: syncClientId, ts: Date.now() });
+  appendComment({ id: cid, name: myName, text, writerId: syncClientId, authorId: myUserId, avatarHash: myAvatarHash, ts: Date.now() });
   if (wasNear) scrollCommentsBottom();
   await Promise.allSettled(targets.map((r) =>
     fetch(`${apiBase()}/nobar`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'comment', room: r, name: myName, text, cid, writerId: syncClientId, authorId: myUserId }),
+      body: JSON.stringify({ action: 'comment', room: r, name: myName, text, cid, writerId: syncClientId, authorId: myUserId, avatar: myAvatarHash }),
     }).catch(() => {}),
   ));
 }
@@ -1260,6 +1318,7 @@ document.getElementById('quickRow')?.addEventListener('click', (e) => {
 
 function renderParticipants(list) {
   if (!Array.isArray(list) || !list.length) { participantsEl.textContent = ''; return; }
+  lastParticipants = list;
   participantsEl.textContent = list.map((p) => p.global_name || p.username).join(', ');
   // Isi pemilih "Komentar sebagai" dari roster peserta ASLI (id Discord
   // mereka dari SDK), kecuali identitas sudah terverifikasi OAuth/SDK.
@@ -1288,15 +1347,15 @@ function applyMyIdentity(person) {
   if (!person) return;
   myName = (person.global_name || person.username || 'Anon').slice(0, 40);
   myUserId = person.id ? String(person.id) : myUserId;
+  myAvatarHash = typeof person.avatar === 'string' && person.avatar ? person.avatar : myAvatarHash;
   if (meNameEl) { meNameEl.hidden = false; meNameEl.textContent = myName; }
   if (meSelectEl) meSelectEl.hidden = true;
   try { if (myUserId) localStorage.setItem('nobarMeId', myUserId); } catch {}
 }
 
 meSelectEl?.addEventListener('change', () => {
-  const id = meSelectEl.value;
-  const opt = meSelectEl.selectedOptions?.[0];
-  if (id && opt) applyMyIdentity({ id, username: opt.textContent, global_name: opt.textContent });
+  const person = lastParticipants.find((p) => String(p.id) === meSelectEl.value);
+  if (person) applyMyIdentity(person);
 });
 
 // Upaya login Discord asli (OAuth identify) lewat token exchange server
