@@ -338,7 +338,11 @@
     background: rgba(20, 22, 27, 0.82); color: var(--accent);
     font-size: 12px; font-weight: 650; cursor: pointer;
     backdrop-filter: blur(6px); touch-action: manipulation;
+    transition: opacity 0.35s ease;
   }
+  /* Auto-hide: tombol layar penuh/landscape hilang saat idle agar
+     tidak menutupi video; muncul lagi saat disentuh/digerakkan. */
+  body.stage-ui-hidden .stage-btn { opacity: 0; pointer-events: none; }
   .stage-btn.active { background: var(--accent); color: var(--accent-ink); }
   .stage-btn-left { right: auto; left: 10px; }
   video:fullscreen {
@@ -1706,6 +1710,19 @@ function toggleVideoFullscreen() {
 }
 fsBtn?.addEventListener('click', () => { toggleVideoFullscreen(); });
 video.addEventListener('dblclick', () => { toggleVideoFullscreen(); });
+
+// Auto-hide tombol stage: tampil saat interaksi di area stage, hilang
+// setelah 2,5 detik idle — video bebas dari overlay tombol.
+let stageUiTimer = 0;
+function pokeStageUi() {
+  document.body.classList.remove('stage-ui-hidden');
+  clearTimeout(stageUiTimer);
+  stageUiTimer = setTimeout(() => document.body.classList.add('stage-ui-hidden'), 2500);
+}
+for (const evt of ['pointermove', 'pointerdown', 'touchstart']) {
+  video.parentElement?.addEventListener(evt, pokeStageUi, { passive: true });
+}
+pokeStageUi();
 
 async function initDiscord() {
   if (!DiscordSDK) throw new Error('SDK tidak termuat (CDN diblokir?)');
