@@ -39,6 +39,12 @@ const queues = new Map();
 const streamCache = new Map();
 const inflightExtractions = new Map();
 
+// Normalisasi loudness (EBU R128) sebelum encode: sumber YouTube sering
+// jauh lebih pelan dari level nyaman di voice channel, yang terdengar
+// "tenggelam"/kurang jelas. loudnorm menaikkan level rata-rata ke target
+// dengan true-peak limiter supaya tidak clipping.
+const LOUDNORM = 'loudnorm=I=-16:TP=-1.5:LRA=11';
+
 export function getQueue(guildId) {
   let queue = queues.get(guildId);
   if (!queue) {
@@ -144,6 +150,13 @@ export async function join(interaction) {
     }
     // Signalling/connecting nyangkut: hancurkan supaya join fresh dapat endpoint baru
     console.log('🔊 Koneksi lama nyangkut, dibuat ulang');
+    existing.destroy();
+    queue.connection = null;
+  } else if (existing) {
+    // Pindah voice channel: koneksi lama WAJIB ditutup dulu. Kalau tidak,
+    // dua koneksi tetap berlangganan player yang sama (audio terkirim dua
+    // kali, bocor, dan bisa terdengar dobel/fase aneh).
+    console.log('🔊 Pindah channel, koneksi lama ditutup');
     existing.destroy();
     queue.connection = null;
   }
@@ -294,7 +307,8 @@ function createResource(url, seekMs = 0) {
     '-hide_banner', '-loglevel', 'error',
     '-probesize', '32768', '-analyzeduration', '0',
     '-i', 'pipe:0',
-    '-vn', '-f', 'ogg', '-c:a', 'libopus', '-ar', '48000', '-ac', '2', '-b:a', '128k',
+    '-vn', '-af', LOUDNORM,
+    '-f', 'ogg', '-c:a', 'libopus', '-ar', '48000', '-ac', '2', '-b:a', '128k',
     'pipe:1',
   ]);
 
@@ -405,11 +419,15 @@ export async function getStreamUrl(track) {
 /** ffmpeg langsung dari direct stream URL (tanpa spawn yt-dlp). */
 function createResourceFromUrl(url, seekMs = 0) {
   const ffmpegArgs = ['-hide_banner', '-loglevel', 'error'];
+  // Sambung ulang saat HTTP stream putus sesaat: tanpa ini audio
+  // berhenti/berlubang yang terdengar pecah.
+  ffmpegArgs.push('-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5');
   if (seekMs > 0) ffmpegArgs.push('-ss', String(seekMs / 1000));
   ffmpegArgs.push(
     '-probesize', '32768', '-analyzeduration', '0',
     '-i', url,
-    '-vn', '-f', 'ogg', '-c:a', 'libopus', '-ar', '48000', '-ac', '2', '-b:a', '128k',
+    '-vn', '-af', LOUDNORM,
+    '-f', 'ogg', '-c:a', 'libopus', '-ar', '48000', '-ac', '2', '-b:a', '128k',
     'pipe:1',
   );
   const ffmpeg = spawn(ffmpegBin, ffmpegArgs);
